@@ -1,7 +1,7 @@
 # Security Specification & TDD Plan — Orange VPN VPS Panel
 
 ## 1. Data Invariants
-1. **Admin Authority**: Only verified administrators (`email_verified == true` and either bootstrapped admin email `djiogofoyet@gmail.com` or existing doc in `/admins/{uid}`) can list, create, update, or delete `/vpn_clients`, `/vps_settings`, or `/admins`.
+1. **Admin Authority**: Only verified administrators (`email_verified == true` and either bootstrapped admin email `djiogofoyet@gmail.com` / `djiogojunior3@gmail.com` or existing doc in `/admins/{uid}`) can list, create, update, or delete `/vpn_clients`, `/vps_settings`, or `/admins`.
 2. **Client App Lookup Isolation**: An Android APK or Web Client knowing an exact `clientId` (e.g. `OR-XXXX-XXXX`) can perform a single-document `get` on `/vpn_clients/{clientId}` without listing or enumerating other clients (`allow list: if isAdmin()`). No PII (`email`, `phone`, `address`) is stored in `/vpn_clients`.
 3. **Path Variable & ID Integrity**: Every `clientId`, `adminId`, and `settingId` must satisfy `isValidId(id)` (`^[a-zA-Z0-9_\-]+$`, length 1..128) and `data.clientId == clientId`.
 4. **Temporal & Ownership Integrity**: `createdAt` must equal `request.time` on create and remain immutable on update. `updatedAt` must equal `request.time` on create and update. `ownerUid` must equal `request.auth.uid` on create and remain immutable on update.

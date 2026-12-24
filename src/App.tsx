@@ -208,95 +208,226 @@ interface BroadcastPayload {
 
 type NavTab = 'panel' | 'dashboard' | 'generator' | 'logs' | 'broadcast' | 'hotspot';
 
-// Live SVG Dual-Line Traffic Chart
+// Official Round Orange VPN Logo (uses cropped assets/logo_round.png with crisp fallback)
+const RoundAppLogo: React.FC<{
+  size?: number;
+  className?: string;
+  isConnected?: boolean;
+}> = ({ size = 152, className = '', isConnected = false }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  if (imgFailed) {
+    return (
+      <div
+        className={`rounded-full flex items-center justify-center bg-gradient-to-br from-[#FFA040] via-[#FF7900] to-[#E05D00] ${className}`}
+        style={{ width: size, height: size }}
+      >
+        <OrangeShield size={Math.round(size * 0.56)} isConnected={isConnected} />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src="/logo_round.png"
+      alt="Orange VPN"
+      referrerPolicy="no-referrer"
+      onError={() => setImgFailed(true)}
+      className={`rounded-full object-cover select-none pointer-events-none ${className}`}
+      style={{ width: size, height: size }}
+    />
+  );
+};
+
+// Ultra-fine SVG Dual-Wave Telemetry Graph spanning across the exact horizontal middle of the Power Button
 const TrafficChart: React.FC<{
   uploadSeries: number[];
   downloadSeries: number[];
   isConnected: boolean;
 }> = ({ uploadSeries, downloadSeries, isConnected }) => {
-  const width = 520;
-  const height = 112;
-  const maxVal = Math.max(250, ...uploadSeries, ...downloadSeries);
+  const width = 960;
+  const height = 148;
+  const midY = height / 2;
+  const hasTraffic =
+    isConnected ||
+    downloadSeries.some((v) => v > 0) ||
+    uploadSeries.some((v) => v > 0);
 
-  const buildPoints = (series: number[]) => {
-    if (series.length < 2) return '';
-    return series
-      .map((val, idx) => {
-        const x = (idx / (series.length - 1)) * width;
-        const y = height - Math.max(4, (val / maxVal) * (height - 14));
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' ');
+  const maxVal = Math.max(120, ...uploadSeries, ...downloadSeries);
+
+  const buildSmoothWave = (series: number[], mirrorDown: boolean) => {
+    const pts = series.map((val, idx) => {
+      const x = (idx / Math.max(1, series.length - 1)) * width;
+      const amp = (val / maxVal) * (height * 0.42);
+      const y = mirrorDown ? midY + amp : midY - amp;
+      return { x, y };
+    });
+
+    if (pts.length < 2) return { line: '', area: '' };
+    let line = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const cx = (p0.x + p1.x) / 2;
+      line += ` C ${cx.toFixed(1)} ${p0.y.toFixed(1)}, ${cx.toFixed(1)} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+    }
+    const last = pts[pts.length - 1];
+    const area = `${line} L ${last.x.toFixed(1)} ${midY} L ${pts[0].x.toFixed(1)} ${midY} Z`;
+    return { line, area };
   };
 
-  const buildArea = (series: number[]) => {
-    if (series.length < 2) return '';
-    const pts = buildPoints(series);
-    return `0,${height} ${pts} ${width},${height}`;
+  const buildIdleWave = () => {
+    const steps = 64;
+    let d = '';
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = t * width;
+      const y = midY + Math.sin(t * Math.PI * 6) * 4.2;
+      d += i === 0 ? `M ${x.toFixed(1)} ${y.toFixed(1)}` : ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
+    }
+    return d;
   };
 
-  const downPoints = buildPoints(downloadSeries);
-  const upPoints = buildPoints(uploadSeries);
+  const downWave = buildSmoothWave(downloadSeries, false);
+  const upWave = buildSmoothWave(uploadSeries, true);
 
   return (
-    <div className="relative w-full h-28 rounded-xl bg-slate-100/80 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800/80 overflow-hidden">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="none"
-        className="w-full h-full"
-        aria-label="Graphique de bande passante en temps réel"
-      >
-        <defs>
-          <linearGradient id="downGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#10B981" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="#10B981" stopOpacity="0.0" />
-          </linearGradient>
-          <linearGradient id="upGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#FF7900" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#FF7900" stopOpacity="0.0" />
-          </linearGradient>
-        </defs>
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
+      className="w-full h-full pointer-events-none"
+      aria-label="Graphique fin de bande passante au centre du bouton principal"
+    >
+      <defs>
+        <linearGradient id="centerDownGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#10B981" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="#10B981" stopOpacity="0.0" />
+        </linearGradient>
+        <linearGradient id="centerUpGrad" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0%" stopColor="#FF7900" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="#FF7900" stopOpacity="0.0" />
+        </linearGradient>
+      </defs>
 
-        {/* Horizontal grid lines */}
-        <line x1="0" y1={height * 0.33} x2={width} y2={height * 0.33} stroke="currentColor" className="text-slate-300/50 dark:text-slate-800" strokeDasharray="3 4" />
-        <line x1="0" y1={height * 0.66} x2={width} y2={height * 0.66} stroke="currentColor" className="text-slate-300/50 dark:text-slate-800" strokeDasharray="3 4" />
+      {/* Permanent hairline centerline */}
+      <line
+        x1="0"
+        y1={midY}
+        x2={width}
+        y2={midY}
+        stroke={isConnected ? '#10B981' : '#FF7900'}
+        strokeOpacity="0.22"
+        strokeWidth="1"
+      />
 
-        {downloadSeries.length >= 2 && (
-          <>
-            <polygon points={buildArea(downloadSeries)} fill="url(#downGrad)" />
-            <polyline
-              fill="none"
-              stroke="#10B981"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              points={downPoints}
-            />
-          </>
-        )}
-
-        {uploadSeries.length >= 2 && (
-          <>
-            <polygon points={buildArea(uploadSeries)} fill="url(#upGrad)" />
-            <polyline
-              fill="none"
-              stroke="#FF7900"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              points={upPoints}
-            />
-          </>
-        )}
-      </svg>
-
-      {!isConnected && downloadSeries.every((v) => v === 0) && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <span className="text-xs text-slate-400 dark:text-slate-500">
-            Les courbes de débit s'affichent dès l'ouverture du tunnel
-          </span>
-        </div>
+      {!hasTraffic ? (
+        <path
+          d={buildIdleWave()}
+          fill="none"
+          stroke="#FF7900"
+          strokeOpacity="0.30"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+        />
+      ) : (
+        <>
+          {downWave.line && (
+            <>
+              <path d={downWave.area} fill="url(#centerDownGrad)" />
+              <path
+                d={downWave.line}
+                fill="none"
+                stroke="#10B981"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeOpacity="0.9"
+              />
+            </>
+          )}
+          {upWave.line && (
+            <>
+              <path d={upWave.area} fill="url(#centerUpGrad)" />
+              <path
+                d={upWave.line}
+                fill="none"
+                stroke="#FF7900"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeOpacity="0.9"
+              />
+            </>
+          )}
+        </>
       )}
+    </svg>
+  );
+};
+
+// Pure Circular Consumption Gauge (replaces the horizontal progress bar)
+const CircularQuotaRing: React.FC<{
+  percentage: number;
+  usedLabel: string;
+  subLabel: string;
+  size?: number;
+  strokeWidth?: number;
+}> = ({ percentage, usedLabel, subLabel, size = 148, strokeWidth = 9 }) => {
+  const clamped = Math.max(0, Math.min(100, percentage));
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (clamped / 100) * circumference;
+
+  const strokeColor =
+    clamped > 85 ? '#EF4444' : clamped > 60 ? '#F59E0B' : '#FF7900';
+
+  return (
+    <div
+      className="relative flex items-center justify-center shrink-0"
+      style={{ width: size, height: size }}
+      role="progressbar"
+      aria-valuenow={clamped}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label="Consommation du forfait"
+    >
+      <svg width={size} height={size} className="-rotate-90">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={strokeWidth}
+          className="text-slate-200/80 dark:text-slate-800"
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          className="transition-all duration-500 ease-out"
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+        <span className="font-mono text-base font-extrabold text-slate-900 dark:text-white tabular-nums tracking-tight">
+          {usedLabel}
+        </span>
+        <span
+          className={`text-[11px] font-semibold mt-0.5 tabular-nums ${
+            clamped > 85
+              ? 'text-red-500'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          {subLabel}
+        </span>
+      </div>
     </div>
   );
 };
@@ -313,8 +444,8 @@ export default function App() {
     localStorage.setItem('orange_theme_dark', String(isDark));
   }, [isDark]);
 
-  // Active Navigation Tab (Default to External VPS Admin Panel)
-  const [activeTab, setActiveTab] = useState<NavTab>('panel');
+  // Active Navigation Tab (Default to the redesigned Premium Client VPN interface)
+  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
 
   // Firebase Auth State (for Admin VPS Panel)
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
@@ -507,15 +638,7 @@ export default function App() {
     }
   }, []);
 
-  // Prompt mandatory name only when visiting the Client App tab without a name
-  useEffect(() => {
-    if (activeTab === 'dashboard' && !userName.trim()) {
-      const savedName = localStorage.getItem('orange_user_name');
-      if (!savedName || savedName.trim() === '') {
-        setShowMandatoryNameModal(true);
-      }
-    }
-  }, [activeTab, userName]);
+  // User can customize their profile name in Settings anytime without blocking initial render
 
   // 2. Daily Expiration Check
   useEffect(() => {
@@ -648,7 +771,11 @@ export default function App() {
         const remoteName = String(data.clientName || '').trim();
         const remoteHost = String(data.host || 'm.orange.cm').trim();
         const remoteVless = String(data.vlessConfig || '').trim();
-        const remoteQuotaGb = Number(data.quotaGb || 5);
+        const remoteQuotaBytes = Number(data.quotaBytes || 0);
+        const remoteQuotaGb =
+          remoteQuotaBytes > 0
+            ? remoteQuotaBytes / (1024 * 1024 * 1024)
+            : Number(data.quotaGb || 5);
         const remoteExpire = String(data.expireDate || '').trim();
         const remoteLocked = data.locked !== false;
         const remoteUsageKey = String(data.usageKey || '');
@@ -820,6 +947,18 @@ export default function App() {
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  };
+
+  const formatQuotaLabel = (gb: number) => {
+    const bytes = gb * 1024 * 1024 * 1024;
+    if (!bytes || bytes <= 0) return '0 MB';
+    if (bytes < 1024 * 1024 * 1024) {
+      const mb = bytes / (1024 * 1024);
+      const val = Math.abs(mb - Math.round(mb)) < 0.05 ? String(Math.round(mb)) : Number(mb.toFixed(1)).toString();
+      return `${val} MB`;
+    }
+    const val = Math.abs(gb - Math.round(gb)) < 0.005 ? String(Math.round(gb)) : Number(gb.toFixed(2)).toString();
+    return `${val} Go`;
   };
 
   const formatDuration = (sec: number) => {
@@ -1061,7 +1200,8 @@ export default function App() {
     }
 
     if (!config) {
-      showToast('Importez une configuration ou attendez l’envoi depuis le Panel VPS.');
+      showToast("Veuillez envoyer votre ID à l'administrateur pour l'activation.");
+      addLog('Compte non activé — en attente d’activation par l’administrateur');
       return;
     }
 
@@ -1227,7 +1367,7 @@ export default function App() {
           role="status"
           className="fixed bottom-36 lg:bottom-20 right-4 left-4 sm:left-auto sm:right-6 z-[90] flex items-center gap-3 px-4 py-3 rounded-xl bg-slate-900 dark:bg-[#191E29] text-white border border-slate-700/80 shadow-xl max-w-md ml-auto"
         >
-          <OrangeShield size={20} isConnected={isConnected} />
+          <RoundAppLogo size={22} isConnected={isConnected} />
           <span className="text-xs font-medium leading-snug">{snackMessage}</span>
         </div>
       )}
@@ -1237,16 +1377,26 @@ export default function App() {
       {/* ================================================================ */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-[#0B0D12]/90 backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Brand Wordmark */}
-          <button
-            onClick={() => setActiveTab('panel')}
-            className="flex items-center gap-3 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg pr-2"
-          >
-            <OrangeShield size={32} isGlowing={!isConnected} isConnected={isConnected} />
-            <span className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
-              Orange VPN
-            </span>
-          </button>
+          {/* Zone 1: Top-Left About button + Brand Wordmark */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => setShowWelcomeModal(true)}
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors"
+              title="À propos"
+              aria-label="À propos"
+            >
+              <Info size={18} />
+            </button>
+            <button
+              onClick={() => setActiveTab('dashboard')}
+              className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg pr-2"
+            >
+              <RoundAppLogo size={32} isConnected={isConnected} />
+              <span className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+                Orange VPN
+              </span>
+            </button>
+          </div>
 
           {/* Zone 2: Primary Navigation (Desktop) */}
           <nav className="hidden lg:flex items-center gap-6 text-sm font-medium" aria-label="Navigation principale">
@@ -1279,15 +1429,6 @@ export default function App() {
 
           {/* Zone 3: Action Cluster */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              onClick={() => setShowWelcomeModal(true)}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors"
-              title="Message de bienvenue & Support"
-              aria-label="Message de bienvenue et support"
-            >
-              <Info size={18} />
-            </button>
-
             <button
               onClick={() => {
                 setShowNotificationDrawer(true);
@@ -1433,346 +1574,332 @@ export default function App() {
         )}
 
         {/* ============================================================ */}
-        {/* TAB 1: CLIENT APP DASHBOARD (REAL-TIME SYNCED)               */}
+        {/* TAB 1: PREMIUM CLIENT APP DASHBOARD                          */}
         {/* ============================================================ */}
         {activeTab === 'dashboard' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            {/* LEFT COLUMN: CONNECTION COCKPIT */}
-            <div className="lg:col-span-5 flex flex-col justify-between rounded-2xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-6 shadow-sm">
-              {/* Top Status & Ping */}
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800/70">
-                <div>
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
-                    État du tunnel
+          <div className="space-y-6">
+            {/* HERO CONNECTION STAGE: Full-width ultra-fine graph passing right through the center of the round logo power button */}
+            <section className="relative rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 overflow-hidden pt-5 pb-7 shadow-sm">
+              {/* Top Minimal Status Bar */}
+              <div className="px-6 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 text-xs tabular-nums">
+                  <span
+                    className={`text-sm font-bold ${
+                      isConnected
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : isConnecting
+                        ? 'text-orange-500'
+                        : 'text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {statusText}
                   </span>
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <span
-                      className={`text-sm font-bold ${
-                        isConnected
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : isConnecting
-                          ? 'text-orange-500'
-                          : 'text-slate-700 dark:text-slate-200'
-                      }`}
+                  {isConnected && (
+                    <>
+                      <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                      <span className="font-mono font-semibold text-slate-600 dark:text-slate-300">
+                        {formatDuration(sessionSeconds)}
+                      </span>
+                    </>
+                  )}
+                  <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                  <span className="text-slate-500 dark:text-slate-400 font-medium">
+                    {mode}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-4 text-xs font-mono tabular-nums">
+                  <span className="inline-flex items-center gap-1 text-orange-600 dark:text-orange-400 font-semibold">
+                    <ArrowUp size={13} />
+                    {uploadSpeed.toFixed(1)} KB/s
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                    <ArrowDown size={13} />
+                    {downloadSpeed.toFixed(1)} KB/s
+                  </span>
+                  {isConnected && (
+                    <button
+                      onClick={runPingTest}
+                      disabled={isPinging}
+                      className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold hover:underline"
+                      title="Retester la latence"
                     >
-                      {statusText}
+                      <Activity size={13} />
+                      <span>{isPinging ? '...' : pingLatency ? `${pingLatency} ms` : 'Ping'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* FULL-WIDTH CENTER GRAPH + ROUND APP LOGO START BUTTON */}
+              <div className="relative mt-4 w-full h-60 flex items-center justify-center">
+                {/* Thin live wave graph running edge-to-edge behind the exact vertical center of the power button */}
+                <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-36">
+                  <TrafficChart
+                    uploadSeries={uploadSeries}
+                    downloadSeries={downloadSeries}
+                    isConnected={isConnected}
+                  />
+                </div>
+
+                {/* Soft Ambient Halo */}
+                <div
+                  className={`absolute rounded-full pointer-events-none transition-all duration-300 ${
+                    isConnected
+                      ? 'w-56 h-56 bg-emerald-500/10'
+                      : isConnecting
+                      ? 'w-52 h-52 bg-orange-500/12'
+                      : 'w-48 h-48 bg-orange-500/6'
+                  }`}
+                />
+
+                {/* Spinning fine arc while connecting */}
+                {isConnecting && (
+                  <svg
+                    viewBox="0 0 200 200"
+                    className="absolute w-48 h-48 animate-spin pointer-events-none"
+                    style={{ animationDuration: '1.15s' }}
+                  >
+                    <circle
+                      cx="100"
+                      cy="100"
+                      r="96"
+                      fill="none"
+                      stroke="#FF7900"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeDasharray="165 440"
+                    />
+                  </svg>
+                )}
+
+                {/* Tactile Round Start Button = Official Orange VPN Round Logo */}
+                <button
+                  onClick={toggleConnection}
+                  aria-label={isConnected ? 'Déconnecter le VPN' : 'Connecter le VPN'}
+                  className={`relative z-10 w-44 h-44 rounded-full p-2 bg-white dark:bg-[#13161F] flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-500/40 active:scale-[0.96] ${
+                    isConnected
+                      ? 'border-2 border-emerald-500 shadow-[0_14px_44px_rgba(16,185,129,0.28)]'
+                      : isConnecting
+                      ? 'border-2 border-orange-500 shadow-[0_14px_40px_rgba(255,121,0,0.28)]'
+                      : 'border-[1.5px] border-orange-500/40 hover:border-orange-500 shadow-[0_14px_38px_rgba(255,121,0,0.18)]'
+                  }`}
+                >
+                  <div className="relative w-full h-full rounded-full overflow-hidden">
+                    <RoundAppLogo size={156} isConnected={isConnected} className="w-full h-full" />
+                    {/* Subtle state tint ring when connected */}
+                    <div
+                      className={`absolute inset-0 rounded-full transition-opacity duration-200 ${
+                        isConnected
+                          ? 'bg-emerald-500/18 ring-2 ring-inset ring-emerald-400/80 opacity-100'
+                          : 'ring-1 ring-inset ring-white/30 opacity-100'
+                      }`}
+                    />
+                  </div>
+                </button>
+              </div>
+
+              {/* Clean Subtitle Under Button */}
+              <div className="px-6 mt-2 text-center space-y-1">
+                <p
+                  className={`text-sm font-bold ${
+                    isConnected
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : isConnecting
+                      ? 'text-orange-500'
+                      : 'text-slate-900 dark:text-white'
+                  }`}
+                >
+                  {isConnected
+                    ? `Protégé · ${config?.host || 'Serveur Orange VPN'}`
+                    : isConnecting
+                    ? 'Négociation du tunnel sécurisé...'
+                    : config
+                    ? `Appuyez sur le logo pour connecter « ${config.name} »`
+                    : 'Appuyez sur le logo après activation par l’administrateur'}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Graphique temps réel · Vert : Download · Orange : Upload
+                </p>
+              </div>
+            </section>
+
+            {/* LOWER 2-COLUMN BALANCED GRID: Circular Quota Ring + Auto-Config & Protocol */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+              {/* LEFT: PURE CIRCULAR CONSUMPTION GAUGE */}
+              <div className="lg:col-span-5 rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-6 shadow-sm flex flex-col justify-between gap-5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Consommation du forfait
+                  </h2>
+                  <button
+                    onClick={simulate200MoJump}
+                    className="min-h-[34px] px-3 rounded-lg bg-orange-500/10 hover:bg-orange-500/15 text-orange-600 dark:text-orange-400 font-semibold text-xs transition-colors whitespace-nowrap shrink-0"
+                  >
+                    +200 Mo
+                  </button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-6 my-auto">
+                  <CircularQuotaRing
+                    percentage={usagePercentage}
+                    usedLabel={formatBytes(totalTrafficBytes)}
+                    subLabel={`${usagePercentage}% utilisé`}
+                    size={152}
+                    strokeWidth={9}
+                  />
+
+                  <div className="flex-1 w-full space-y-2.5 text-xs tabular-nums">
+                    <div>
+                      <span className="text-slate-500 dark:text-slate-400 block">
+                        Volume restant
+                      </span>
+                      <span className="text-xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
+                        {remainingMb < 1024 ? `${Math.round(remainingMb)} MB` : `${remainingGb} Go`}
+                      </span>
+                    </div>
+                    <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500 dark:text-slate-400">Forfait total</span>
+                        <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                          {formatQuotaLabel(totalQuotaGb)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500 dark:text-slate-400">Restant (Mo)</span>
+                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                          {Math.round(remainingMb)} Mo
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500 dark:text-slate-400">Expiration</span>
+                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                          {daysUntilExpiry > 0 ? `${daysUntilExpiry} j` : 'Expiré'}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Alerte automatique tous les 200 Mo consommés.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* RIGHT: PROTOCOL SELECTOR & AUTO-CONFIGURATION */}
+              <div className="lg:col-span-7 rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-6 shadow-sm flex flex-col justify-between gap-5">
+                {/* Protocol Selector */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <Globe size={14} className="text-orange-500" />
+                      Protocole de transport
                     </span>
-                    {isConnected && (
-                      <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                        · {formatDuration(sessionSeconds)}
+                    {config?.isLocked && (
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                        <Lock size={12} /> Verrouillé AES
                       </span>
                     )}
                   </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#0E1118] border border-slate-200/70 dark:border-slate-800">
+                    {['VLESS / VMess', 'Trojan', 'UDP', 'SlowDNS'].map((item) => {
+                      const selected = mode === item;
+                      return (
+                        <button
+                          key={item}
+                          disabled={config?.isLocked}
+                          onClick={() => {
+                            setMode(item);
+                            addLog(`Protocole sélectionné : ${item}`);
+                          }}
+                          className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap truncate ${
+                            selected
+                              ? 'bg-white dark:bg-[#1E2432] text-orange-600 dark:text-orange-400 shadow-sm'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          } ${config?.isLocked ? 'opacity-60 cursor-not-allowed' : ''}`}
+                        >
+                          {item === 'VLESS / VMess' ? 'VLESS/VMess' : item}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                {isConnected ? (
-                  <button
-                    onClick={runPingTest}
-                    disabled={isPinging}
-                    className="min-h-[36px] px-3 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors tabular-nums"
-                    title="Retester la latence"
-                  >
-                    <Activity size={13} />
-                    <span>{isPinging ? '...' : pingLatency ? `${pingLatency} ms` : 'Ping'}</span>
-                  </button>
-                ) : (
-                  <span className="text-xs font-mono text-slate-400 dark:text-slate-500">
-                    Xray Core 1.2
-                  </span>
-                )}
-              </div>
-
-              {/* Central Tactile Power Button */}
-              <div className="py-8 flex flex-col items-center justify-center">
-                <div className="relative flex items-center justify-center">
-                  {/* Subtle Ambient Ring */}
-                  <div
-                    className={`absolute w-52 h-52 rounded-full transition-all duration-300 pointer-events-none ${
-                      isConnected
-                        ? 'bg-emerald-500/10 ring-1 ring-emerald-500/30'
-                        : isConnecting
-                        ? 'bg-orange-500/10 ring-1 ring-orange-500/35'
-                        : 'bg-slate-200/40 dark:bg-slate-800/30 ring-1 ring-slate-200 dark:ring-slate-800'
-                    }`}
-                  />
-
-                  <button
-                    onClick={toggleConnection}
-                    aria-label={isConnected ? 'Déconnecter le VPN' : 'Connecter le VPN'}
-                    className={`relative w-40 h-40 rounded-full flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-500/40 active:scale-[0.97] ${
-                      isConnected
-                        ? 'bg-white dark:bg-[#171C26] border-2 border-emerald-500 shadow-[0_12px_40px_rgba(16,185,129,0.22)]'
-                        : isConnecting
-                        ? 'bg-white dark:bg-[#171C26] border-2 border-orange-500 shadow-[0_12px_36px_rgba(255,121,0,0.22)]'
-                        : 'bg-white dark:bg-[#171C26] border-2 border-orange-500/60 hover:border-orange-500 shadow-[0_10px_30px_rgba(15,23,42,0.08)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.4)]'
-                    }`}
-                  >
-                    <div
-                      className={`w-32 h-32 rounded-full flex flex-col items-center justify-center gap-1.5 transition-all duration-200 ${
-                        isConnected
-                          ? 'bg-gradient-to-br from-emerald-500 to-emerald-600 text-white'
-                          : isConnecting
-                          ? 'bg-gradient-to-br from-orange-400 to-orange-600 text-white'
-                          : 'bg-gradient-to-br from-orange-500 to-orange-600 hover:from-orange-400 hover:to-orange-600 text-white'
-                      }`}
-                    >
-                      {isConnecting ? (
-                        <RefreshCw size={36} className="animate-spin" />
-                      ) : isConnected ? (
-                        <ShieldCheck size={38} />
-                      ) : (
-                        <Power size={38} />
-                      )}
-                      <span className="text-[11px] font-bold tracking-wide uppercase">
-                        {isConnected ? 'Actif' : isConnecting ? 'En cours' : 'Connecter'}
-                      </span>
+                {/* Activation Status Section (managed exclusively by Admin Panel) */}
+                <div className="pt-4 border-t border-slate-100 dark:border-slate-800/80 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck size={15} className="text-orange-500" />
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Activation du compte
+                      </h2>
                     </div>
-                  </button>
-                </div>
-
-                <p className="mt-6 text-sm font-medium text-center text-slate-600 dark:text-slate-300 max-w-xs text-balance">
-                  {isConnected
-                    ? `Trafic chiffré via ${config?.host || 'serveur Orange'}. Appuyez pour couper.`
-                    : isConnecting
-                    ? 'Établissement de la session TLS et routage Xray...'
-                    : config
-                    ? `Prêt à connecter le profil « ${config.name} ».`
-                    : 'Importez une configuration ci-contre pour activer la connexion.'}
-                </p>
-              </div>
-
-              {/* Protocol Selector Footer */}
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-800/70 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                    <Globe size={14} className="text-orange-500" />
-                    Protocole de transport
-                  </span>
-                  {config?.isLocked && (
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                      <Lock size={12} /> Verrouillé
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#0E1118] border border-slate-200/70 dark:border-slate-800">
-                  {['VLESS / VMess', 'Trojan', 'UDP', 'SlowDNS'].map((item) => {
-                    const selected = mode === item;
-                    return (
-                      <button
-                        key={item}
-                        disabled={config?.isLocked}
-                        onClick={() => {
-                          setMode(item);
-                          addLog(`Protocole sélectionné : ${item}`);
-                        }}
-                        className={`min-h-[36px] px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap truncate ${
-                          selected
-                            ? 'bg-white dark:bg-[#1E2432] text-orange-600 dark:text-orange-400 shadow-sm'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        } ${config?.isLocked ? 'opacity-60 cursor-not-allowed' : ''}`}
-                      >
-                        {item === 'VLESS / VMess' ? 'VLESS/VMess' : item}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* RIGHT COLUMN: TELEMETRY, QUOTA & CONFIG */}
-            <div className="lg:col-span-7 flex flex-col gap-6">
-              {/* 1. Bandwidth & Live Graph Card */}
-              <div className="rounded-2xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-5 shadow-sm space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Débit réseau en direct
-                    </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Télémétrie montante et descendante du tunnel
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-4 font-mono text-xs tabular-nums">
-                    <div className="flex items-center gap-1.5 text-orange-600 dark:text-orange-400 font-semibold">
-                      <ArrowUp size={14} />
-                      <span>{uploadSpeed.toFixed(1)} KB/s</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
-                      <ArrowDown size={14} />
-                      <span>{downloadSpeed.toFixed(1)} KB/s</span>
-                    </div>
-                  </div>
-                </div>
-
-                <TrafficChart
-                  uploadSeries={uploadSeries}
-                  downloadSeries={downloadSeries}
-                  isConnected={isConnected}
-                />
-              </div>
-
-              {/* 2. Data Consumption & Quota Card */}
-              <div className="rounded-2xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-5 shadow-sm space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Database size={16} className="text-orange-500" />
-                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Consommation du forfait
-                    </h2>
-                  </div>
-                  <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200 tabular-nums">
-                    {formatBytes(totalTrafficBytes)} / {totalQuotaGb} Go
-                  </span>
-                </div>
-
-                <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-300 ${
-                      usagePercentage > 85
-                        ? 'bg-red-500'
-                        : usagePercentage > 60
-                        ? 'bg-amber-500'
-                        : 'bg-gradient-to-r from-orange-500 to-amber-500'
-                    }`}
-                    style={{ width: `${Math.max(2, usagePercentage)}%` }}
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  <span>
-                    Volume restant :{' '}
-                    <strong className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                      {remainingGb} Go
-                    </strong>{' '}
-                    ({Math.round(remainingMb)} Mo) · Palier d’alerte tous les 200 Mo
-                  </span>
-                  <button
-                    onClick={simulate200MoJump}
-                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-orange-500/10 hover:bg-orange-500/15 text-orange-600 dark:text-orange-400 font-semibold text-xs transition-colors whitespace-nowrap shrink-0"
-                  >
-                    Tester alerte +200 Mo
-                  </button>
-                </div>
-              </div>
-
-              {/* 3. Auto-Configuration Card */}
-              <div className="rounded-2xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-5 shadow-sm space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Clipboard size={16} className="text-orange-500" />
-                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Configuration automatique
-                    </h2>
-                  </div>
-                  {config && (
                     <span
                       className={`text-xs font-semibold ${
-                        config.isLocked
-                          ? 'text-orange-600 dark:text-orange-400'
-                          : 'text-emerald-600 dark:text-emerald-400'
+                        panelSyncStatus === 'suspended'
+                          ? 'text-red-500'
+                          : config
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-orange-600 dark:text-orange-400'
                       }`}
                     >
-                      {config.isLocked ? 'Chiffré AES-256' : 'Profil prêt'}
+                      {panelSyncStatus === 'suspended'
+                        ? 'Suspendu'
+                        : config
+                        ? 'Activé'
+                        : 'En attente'}
                     </span>
+                  </div>
+
+                  {!config ? (
+                    <div className="space-y-3">
+                      <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 p-4 text-center space-y-2">
+                        <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                          Votre ID appareil
+                        </span>
+                        <div className="font-mono text-lg font-extrabold text-orange-500 tracking-wider select-all">
+                          {installationId}
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                          Veuillez envoyer votre ID à l'administrateur pour l'activation.
+                        </p>
+                      </div>
+
+                      <button
+                        onClick={copyAppId}
+                        className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                      >
+                        {copiedId ? <Check size={15} /> : <Copy size={15} />}
+                        <span>{copiedId ? 'ID copié !' : 'Copier mon ID pour l’administrateur'}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 divide-y divide-slate-200/60 dark:divide-slate-800/70 text-xs">
+                        <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Profil</span>
+                          <span className="font-semibold text-slate-900 dark:text-white truncate">{config.name}</span>
+                        </div>
+                        <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Gestion</span>
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">Panel administrateur</span>
+                        </div>
+                        <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Host / SNI</span>
+                          <span className="font-mono font-semibold text-orange-600 dark:text-orange-400 truncate">
+                            {config.host}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
+                          <span className="text-slate-500 dark:text-slate-400">Serveur</span>
+                          <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
+                            {config.server}:{config.port}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
                   )}
                 </div>
-
-                {!config ? (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <button
-                        onClick={handlePasteConfig}
-                        className="min-h-[44px] px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
-                      >
-                        <Clipboard size={16} />
-                        <span>Coller la configuration</span>
-                      </button>
-                      <button
-                        onClick={() => setShowPasteModal(true)}
-                        className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-[#1A1E29] hover:bg-slate-200 dark:hover:bg-[#232838] text-slate-800 dark:text-slate-200 font-semibold text-xs border border-slate-200 dark:border-slate-700/80 flex items-center justify-center gap-2 transition-colors"
-                      >
-                        <Lock size={15} className="text-orange-500" />
-                        <span>Saisir un lien manuel</span>
-                      </button>
-                    </div>
-
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                      Collez un lien <code className="text-orange-600 dark:text-orange-400">orange://</code>,{' '}
-                      <code className="text-slate-700 dark:text-slate-300">vless://</code>,{' '}
-                      <code className="text-slate-700 dark:text-slate-300">vmess://</code> ou{' '}
-                      <code className="text-slate-700 dark:text-slate-300">trojan://</code>. Le Host, le Path et le serveur sont extraits automatiquement.
-                    </p>
-
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center gap-2 text-xs">
-                      <span className="text-slate-400 dark:text-slate-500">Profils de démonstration :</span>
-                      <button
-                        onClick={() => applyConfig(sampleVless)}
-                        className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#1A1E29] hover:bg-orange-500/10 text-slate-700 dark:text-slate-300 hover:text-orange-600 dark:hover:text-orange-400 font-medium transition-colors"
-                      >
-                        Charger VLESS
-                      </button>
-                      <button
-                        onClick={() => applyConfig(sampleVMess)}
-                        className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#1A1E29] hover:bg-orange-500/10 text-slate-700 dark:text-slate-300 hover:text-orange-600 dark:hover:text-orange-400 font-medium transition-colors"
-                      >
-                        Charger VMess
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 divide-y divide-slate-200/60 dark:divide-slate-800/70 text-xs">
-                      <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
-                        <span className="text-slate-500 dark:text-slate-400">Profil</span>
-                        <span className="font-semibold text-slate-900 dark:text-white truncate">{config.name}</span>
-                      </div>
-                      <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
-                        <span className="text-slate-500 dark:text-slate-400">Host / SNI</span>
-                        <span className="font-mono font-semibold text-orange-600 dark:text-orange-400 truncate">
-                          {config.host}
-                        </span>
-                      </div>
-                      <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
-                        <span className="text-slate-500 dark:text-slate-400">Path</span>
-                        <span className="font-mono text-emerald-600 dark:text-emerald-400 truncate">{config.path}</span>
-                      </div>
-                      <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
-                        <span className="text-slate-500 dark:text-slate-400">Serveur</span>
-                        <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
-                          {config.server}:{config.port}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        onClick={handlePasteConfig}
-                        className="flex-1 min-h-[40px] px-3.5 rounded-xl bg-orange-500/10 hover:bg-orange-500/15 border border-orange-500/30 text-orange-600 dark:text-orange-400 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <Clipboard size={14} />
-                        <span>Remplacer</span>
-                      </button>
-                      {!config.isLocked && (
-                        <button
-                          onClick={() => setActiveTab('generator')}
-                          className="flex-1 min-h-[40px] px-3.5 rounded-xl bg-slate-100 dark:bg-[#1A1E29] hover:bg-slate-200 dark:hover:bg-[#232838] text-slate-800 dark:text-slate-200 font-semibold text-xs border border-slate-200 dark:border-slate-700 flex items-center justify-center gap-1.5 transition-colors"
-                        >
-                          <Key size={14} className="text-orange-500" />
-                          <span>Chiffrer AES</span>
-                        </button>
-                      )}
-                      <button
-                        onClick={clearConfig}
-                        className="min-h-[40px] px-3.5 rounded-xl bg-red-500/10 hover:bg-red-500/15 border border-red-500/25 text-red-600 dark:text-red-400 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <Trash2 size={14} />
-                        <span>Effacer</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
           </div>
@@ -1993,7 +2120,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="h-80 overflow-y-auto rounded-xl bg-slate-950 p-4 font-mono text-xs space-y-2 border border-slate-800">
+            <div className="h-80 overflow-y-auto rounded-xl bg-slate-950 p-3.5 font-mono text-[10px] leading-snug space-y-1.5 border border-slate-800">
               {filteredLogs.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-slate-500">
                   Aucun événement enregistré pour ce filtre.
@@ -2361,17 +2488,10 @@ export default function App() {
       {/* Clean Minimal Footer */}
       <footer className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-8 pb-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
         <div className="flex items-center gap-2 font-medium">
-          <OrangeShield size={16} isConnected={isConnected} />
+          <RoundAppLogo size={18} isConnected={isConnected} />
           <span>Orange VPN · Propulsé par @kcorp-tech</span>
         </div>
         <div className="flex items-center gap-3">
-          <button
-            onClick={() => setShowWelcomeModal(true)}
-            className="hover:text-orange-500 transition-colors"
-          >
-            À propos & Support
-          </button>
-          <span aria-hidden="true">·</span>
           <a
             href="https://wa.me/237687960259"
             target="_blank"
@@ -2420,7 +2540,7 @@ export default function App() {
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
           <div className="bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl space-y-5">
             <div className="flex flex-col items-center text-center space-y-2.5">
-              <OrangeShield size={56} isGlowing />
+              <RoundAppLogo size={60} isConnected={isConnected} className="shadow-[0_10px_28px_rgba(255,121,0,0.30)]" />
               <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight text-balance">
                 Bienvenue sur Orange VPN
               </h2>
@@ -2495,18 +2615,25 @@ export default function App() {
       {/* MODAL 1B: Welcome & Support Guide (Re-openable anytime)          */}
       {/* ================================================================ */}
       {showWelcomeModal && (
-        <div className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-          <div className="bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-5 relative">
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm"
+          onClick={() => setShowWelcomeModal(false)}
+        >
+          <div
+            className="bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-5 relative"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               onClick={() => setShowWelcomeModal(false)}
-              className="absolute top-4 right-4 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              className="absolute top-4 right-4 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full bg-slate-100 dark:bg-[#1A1E29] hover:bg-slate-200 dark:hover:bg-[#242938] text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 transition-colors"
               aria-label="Fermer"
+              title="Fermer"
             >
               <X size={18} />
             </button>
 
             <div className="flex flex-col items-center text-center space-y-2 pt-1">
-              <OrangeShield size={54} isGlowing isConnected={isConnected} />
+              <RoundAppLogo size={58} isConnected={isConnected} className="shadow-[0_10px_28px_rgba(255,121,0,0.30)]" />
               <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
                 Bienvenue sur Orange VPN
               </h2>
@@ -2518,13 +2645,13 @@ export default function App() {
             <div className="rounded-2xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 p-4 space-y-2.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               <div className="font-bold text-slate-900 dark:text-white">Démarrage rapide</div>
               <p>
-                1. Copiez un lien <code className="text-orange-500">orange://</code> (chiffré AES-256) ou un lien <code className="font-mono">vless://</code> / <code className="font-mono">vmess://</code>.
+                1. Envoyez votre identifiant appareil (<code className="text-orange-500">OR-XXXX-XXXX</code>) à l’administrateur pour activer votre accès.
               </p>
               <p>
-                2. Appuyez sur <strong>Coller la configuration</strong> : l’application renseigne automatiquement le Host, le Path et le serveur.
+                2. Votre configuration est poussée automatiquement depuis le panel administrateur (aucune importation manuelle).
               </p>
               <p>
-                3. Touchez le bouton central pour ouvrir votre tunnel chiffré.
+                3. Touchez le logo rond central pour ouvrir votre tunnel chiffré.
               </p>
             </div>
 
@@ -2551,9 +2678,10 @@ export default function App() {
 
             <button
               onClick={() => setShowWelcomeModal(false)}
-              className="w-full min-h-[44px] rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold text-sm transition-colors"
+              className="w-full min-h-[44px] rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
             >
-              Commencer
+              <X size={16} />
+              <span>Fermer</span>
             </button>
           </div>
         </div>
@@ -2887,7 +3015,7 @@ export default function App() {
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 space-y-2">
               <div className="flex justify-between items-center text-xs font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
                 <span>Quota total du forfait</span>
-                <span className="text-orange-500 font-mono">{totalQuotaGb} Go</span>
+                <span className="text-orange-500 font-mono">{formatQuotaLabel(totalQuotaGb)}</span>
               </div>
               <input
                 type="range"
@@ -2947,7 +3075,7 @@ export default function App() {
           <div className="bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <OrangeShield size={24} />
+                <RoundAppLogo size={26} isConnected={isConnected} />
                 <h4 className="font-bold text-slate-900 dark:text-white text-base">
                   Importer une configuration
                 </h4>

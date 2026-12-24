@@ -77,7 +77,34 @@ interface VpsAdminPanelProps {
   onJumpToClientSimulator: () => void;
 }
 
-const ADMIN_EMAIL = 'djiogofoyet@gmail.com';
+const ADMIN_EMAILS = ['djiogofoyet@gmail.com', 'djiogojunior3@gmail.com'];
+
+type QuotaUnit = 'Go' | 'MB';
+
+const BYTES_PER_MB = 1024 * 1024;
+const BYTES_PER_GB = 1024 * 1024 * 1024;
+
+function computeQuotaValues(amount: number, unit: QuotaUnit): { quotaBytes: number; quotaGb: number } {
+  const quotaBytes = Math.round(unit === 'MB' ? amount * BYTES_PER_MB : amount * BYTES_PER_GB);
+  const quotaGb = Number((quotaBytes / BYTES_PER_GB).toFixed(6));
+  return { quotaBytes, quotaGb };
+}
+
+function formatQuotaDisplay(quotaBytes: number, quotaGb = 0): { value: string; unit: string; full: string } {
+  const bytes = quotaBytes > 0 ? quotaBytes : Math.round((quotaGb || 0) * BYTES_PER_GB);
+  if (bytes <= 0) return { value: '0', unit: 'MB', full: '0 MB' };
+  if (bytes < BYTES_PER_GB) {
+    const mb = bytes / BYTES_PER_MB;
+    const value = Math.abs(mb - Math.round(mb)) < 0.05 ? String(Math.round(mb)) : Number(mb.toFixed(1)).toString();
+    return { value, unit: 'MB', full: `${value} MB` };
+  }
+  const gb = bytes / BYTES_PER_GB;
+  const value = Math.abs(gb - Math.round(gb)) < 0.005 ? String(Math.round(gb)) : Number(gb.toFixed(2)).toString();
+  return { value, unit: 'Go', full: `${value} Go` };
+}
+
+const QUOTA_PRESETS_GB = ['1', '2', '5', '10', '25', '50'];
+const QUOTA_PRESETS_MB = ['100', '200', '500', '750', '1000', '1500'];
 
 export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
   user,
@@ -89,6 +116,8 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
   const [isAdminVerified, setIsAdminVerified] = useState<boolean>(false);
   const [checkingAdmin, setCheckingAdmin] = useState<boolean>(true);
   const [signingIn, setSigningIn] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string>('');
+  const [firestoreAccessError, setFirestoreAccessError] = useState<string>('');
 
   // Global VPS VLESS & Host settings
   const [vlessTemplate, setVlessTemplate] = useState<string>(DEFAULT_VLESS_TEMPLATE);
@@ -100,6 +129,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
   const [clientIdInput, setClientIdInput] = useState<string>('');
   const [clientNameInput, setClientNameInput] = useState<string>('');
   const [quotaGbInput, setQuotaGbInput] = useState<string>('5');
+  const [quotaUnitInput, setQuotaUnitInput] = useState<QuotaUnit>('Go');
   const [clientHostInput, setClientHostInput] = useState<string>(DEFAULT_HOST_PLACEHOLDER);
   const [hostTouchedManually, setHostTouchedManually] = useState<boolean>(false);
   const [expireDaysInput, setExpireDaysInput] = useState<number>(30);
@@ -119,6 +149,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
   const [editingClient, setEditingClient] = useState<VpnClientRecord | null>(null);
   const [editName, setEditName] = useState<string>('');
   const [editQuotaGb, setEditQuotaGb] = useState<string>('5');
+  const [editQuotaUnit, setEditQuotaUnit] = useState<QuotaUnit>('Go');
   const [editHost, setEditHost] = useState<string>('');
   const [editExpireDate, setEditExpireDate] = useState<string>('');
   const [editLocked, setEditLocked] = useState<boolean>(true);
@@ -139,7 +170,8 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       }
 
       setCheckingAdmin(true);
-      if (user.emailVerified && user.email === ADMIN_EMAIL) {
+      const normalizedEmail = (user.email || '').trim().toLowerCase();
+      if (user.emailVerified && ADMIN_EMAILS.includes(normalizedEmail)) {
         if (active) {
           setIsAdminVerified(true);
           setCheckingAdmin(false);
@@ -175,6 +207,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
     }
 
     setLoadingClients(true);
+    setFirestoreAccessError('');
 
     const settingsRef = doc(db, 'vps_settings', 'default');
     const unsubSettings = onSnapshot(
@@ -197,7 +230,15 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
         }
       },
       (err) => {
-        handleFirestoreError(err, OperationType.GET, 'vps_settings/default');
+        setLoadingClients(false);
+        setFirestoreAccessError(
+          `Firestore a refusé l’accès au compte ${user.email}. Les règles déployées sur ce projet Firebase doivent autoriser ce compte (ou connectez-vous avec djiogofoyet@gmail.com).`
+        );
+        try {
+          handleFirestoreError(err, OperationType.GET, 'vps_settings/default');
+        } catch {
+          // Already surfaced clearly in UI state above
+        }
       }
     );
 
@@ -230,7 +271,14 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       },
       (err) => {
         setLoadingClients(false);
-        handleFirestoreError(err, OperationType.LIST, 'vpn_clients');
+        setFirestoreAccessError(
+          `Firestore a refusé la lecture des clients pour ${user.email}. Déployez les règles Firestore mises à jour sur le projet Firebase ou connectez-vous avec djiogofoyet@gmail.com.`
+        );
+        try {
+          handleFirestoreError(err, OperationType.LIST, 'vpn_clients');
+        } catch {
+          // Already surfaced clearly in UI state above
+        }
       }
     );
 
@@ -247,12 +295,26 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
 
   const handleGoogleSignIn = async () => {
     setSigningIn(true);
+    setAuthError('');
     try {
       await signInWithPopup(auth, googleProvider);
-      onShowToast('Connexion administrateur réussie.');
+      onShowToast('Connexion réussie. Vérification de l’accès...');
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Échec de connexion Google.';
-      onShowToast(`Connexion annulée ou refusée : ${msg}`);
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code || '')
+          : '';
+      const rawMsg = error instanceof Error ? error.message : 'Échec de connexion Google.';
+      const friendly =
+        code === 'auth/popup-blocked'
+          ? 'La fenêtre de connexion Google a été bloquée par votre navigateur. Autorisez les pop-ups puis réessayez.'
+          : code === 'auth/popup-closed-by-user'
+          ? 'La fenêtre de connexion Google a été fermée avant la fin.'
+          : code === 'auth/unauthorized-domain'
+          ? 'Ce domaine n’est pas encore autorisé dans Firebase Auth.'
+          : rawMsg;
+      setAuthError(friendly);
+      onShowToast(`Connexion annulée ou refusée : ${friendly}`);
     } finally {
       setSigningIn(false);
     }
@@ -313,8 +375,13 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       setFormError('Le nom du client doit contenir entre 2 et 80 caractères.');
       return;
     }
-    if (isNaN(quotaNum) || quotaNum <= 0 || quotaNum > 100000) {
-      setFormError('Veuillez saisir un nombre de Giga valide (> 0).');
+    if (isNaN(quotaNum) || quotaNum <= 0) {
+      setFormError(`Veuillez saisir un volume valide en ${quotaUnitInput} (> 0).`);
+      return;
+    }
+    const { quotaBytes, quotaGb } = computeQuotaValues(quotaNum, quotaUnitInput);
+    if (quotaBytes <= 0 || quotaGb <= 0 || quotaGb > 100000) {
+      setFormError('Le forfait doit être compris entre 1 MB et 100 000 Go.');
       return;
     }
     if (!cleanHost || cleanHost.length > 255) {
@@ -323,8 +390,8 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
     }
 
     const compiledVless = buildVlessWithHost(vlessTemplate, cleanHost);
-    const quotaBytes = Math.round(quotaNum * 1024 * 1024 * 1024);
     const expireDate = addDaysIso(expireDaysInput || defaultExpiryDays);
+    const sentQuotaLabel = formatQuotaDisplay(quotaBytes, quotaGb).full;
 
     setSubmittingClient(true);
     const docPath = `vpn_clients/${cleanId}`;
@@ -338,7 +405,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
           clientName: cleanName,
           host: cleanHost,
           vlessConfig: compiledVless,
-          quotaGb: quotaNum,
+          quotaGb,
           quotaBytes,
           consumedBytes: Number(prev.consumedBytes || 0),
           expireDate,
@@ -348,14 +415,14 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
           configRevision: nextRev,
           updatedAt: serverTimestamp(),
         });
-        onShowToast(`Client ${cleanName} (${cleanId}) mis à jour en temps réel (rev #${nextRev}).`);
+        onShowToast(`Client ${cleanName} (${cleanId} • ${sentQuotaLabel}) mis à jour en temps réel (rev #${nextRev}).`);
       } else {
         await setDoc(doc(db, 'vpn_clients', cleanId), {
           clientId: cleanId,
           clientName: cleanName,
           host: cleanHost,
           vlessConfig: compiledVless,
-          quotaGb: quotaNum,
+          quotaGb,
           quotaBytes,
           consumedBytes: 0,
           expireDate,
@@ -367,7 +434,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        onShowToast(`Configuration envoyée en temps réel à ${cleanName} (${cleanId} • ${quotaNum} Go).`);
+        onShowToast(`Configuration envoyée en temps réel à ${cleanName} (${cleanId} • ${sentQuotaLabel}).`);
       }
 
       setClientIdInput('');
@@ -399,9 +466,16 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
     }
   };
 
-  const handleQuickAdd5Gb = async (client: VpnClientRecord) => {
-    const nextGb = Number((client.quotaGb + 5).toFixed(2));
-    const nextBytes = Math.round(nextGb * 1024 * 1024 * 1024);
+  const handleQuickAddQuota = async (client: VpnClientRecord, amount: number, unit: QuotaUnit) => {
+    const currentBytes =
+      client.quotaBytes > 0 ? client.quotaBytes : Math.round((client.quotaGb || 0) * BYTES_PER_GB);
+    const { quotaBytes: deltaBytes } = computeQuotaValues(amount, unit);
+    const nextBytes = currentBytes + deltaBytes;
+    const nextGb = Number((nextBytes / BYTES_PER_GB).toFixed(6));
+    if (nextGb > 100000) {
+      onShowToast('Le plafond maximal de 100 000 Go est atteint.');
+      return;
+    }
     const docPath = `vpn_clients/${client.clientId}`;
     try {
       await updateDoc(doc(db, 'vpn_clients', client.clientId), {
@@ -418,16 +492,26 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
         configRevision: client.configRevision + 1,
         updatedAt: serverTimestamp(),
       });
-      onShowToast(`+5 Go ajoutés à ${client.clientName} (Total : ${nextGb} Go).`);
+      onShowToast(
+        `+${amount} ${unit} ajoutés à ${client.clientName} (Total : ${formatQuotaDisplay(nextBytes, nextGb).full}).`
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, docPath);
     }
   };
 
   const openEditModal = (client: VpnClientRecord) => {
+    const currentBytes =
+      client.quotaBytes > 0 ? client.quotaBytes : Math.round((client.quotaGb || 0) * BYTES_PER_GB);
     setEditingClient(client);
     setEditName(client.clientName);
-    setEditQuotaGb(String(client.quotaGb));
+    if (currentBytes > 0 && currentBytes < BYTES_PER_GB) {
+      setEditQuotaUnit('MB');
+      setEditQuotaGb(String(Math.max(1, Math.round(currentBytes / BYTES_PER_MB))));
+    } else {
+      setEditQuotaUnit('Go');
+      setEditQuotaGb(String(Number((currentBytes / BYTES_PER_GB).toFixed(2))));
+    }
     setEditHost(client.host);
     setEditExpireDate(client.expireDate);
     setEditLocked(client.locked);
@@ -447,6 +531,12 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       return;
     }
 
+    const { quotaBytes, quotaGb } = computeQuotaValues(quotaNum, editQuotaUnit);
+    if (quotaBytes <= 0 || quotaGb <= 0 || quotaGb > 100000) {
+      onShowToast('Le forfait doit être compris entre 1 MB et 100 000 Go.');
+      return;
+    }
+
     setSavingEdit(true);
     const docPath = `vpn_clients/${editingClient.clientId}`;
     try {
@@ -459,8 +549,8 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
         clientName: cleanName,
         host: cleanHost,
         vlessConfig: compiledVless,
-        quotaGb: quotaNum,
-        quotaBytes: Math.round(quotaNum * 1024 * 1024 * 1024),
+        quotaGb,
+        quotaBytes,
         consumedBytes: editResetUsage ? 0 : editingClient.consumedBytes,
         expireDate: editExpireDate,
         status: editingClient.status,
@@ -469,7 +559,9 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
         configRevision: editingClient.configRevision + 1,
         updatedAt: serverTimestamp(),
       });
-      onShowToast(`Profil ${cleanName} mis à jour et poussé vers l'APK.`);
+      onShowToast(
+        `Profil ${cleanName} (${formatQuotaDisplay(quotaBytes, quotaGb).full}) mis à jour et poussé vers l'APK.`
+      );
       setEditingClient(null);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, docPath);
@@ -512,12 +604,15 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
   const stats = useMemo(() => {
     const activeCount = clients.filter((c) => c.status === 'active').length;
     const suspendedCount = clients.filter((c) => c.status === 'suspended').length;
-    const totalGb = clients.reduce((sum, c) => sum + (c.quotaGb || 0), 0);
+    const totalBytes = clients.reduce(
+      (sum, c) => sum + (c.quotaBytes > 0 ? c.quotaBytes : Math.round((c.quotaGb || 0) * BYTES_PER_GB)),
+      0
+    );
     return {
       total: clients.length,
       activeCount,
       suspendedCount,
-      totalGb: Number(totalGb.toFixed(1)),
+      totalVolume: formatQuotaDisplay(totalBytes),
     };
   }, [clients]);
 
@@ -544,7 +639,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
             Panel Admin VPS • Orange VPN
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-sm mx-auto">
-            Connectez-vous avec votre compte administrateur pour gérer vos clients, définir les quotas en Go, injecter votre Host VLESS et pousser les configurations vers les APK en temps réel.
+            Connectez-vous avec votre compte administrateur pour gérer vos clients, définir les quotas en Go ou MB, injecter votre Host VLESS et pousser les configurations vers les APK en temps réel.
           </p>
         </div>
 
@@ -554,9 +649,15 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
             Fonctionnement VPS Temps Réel :
           </div>
           <p>1. L’utilisateur vous envoie son ID App (<code className="font-mono text-orange-500">OR-XXXX-XXXX</code>).</p>
-          <p>2. Vous ajoutez son ID, son nom et son forfait en Go dans ce Panel.</p>
+          <p>2. Vous ajoutez son ID, son nom et son forfait en Go ou MB dans ce Panel.</p>
           <p>3. La configuration VLESS apparaît automatiquement dans son APK Android.</p>
         </div>
+
+        {authError && (
+          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 font-medium text-left">
+            {authError}
+          </div>
+        )}
 
         <div className="space-y-2.5">
           <button
@@ -589,18 +690,78 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
           Accès réservé à l’administrateur
         </h2>
         <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-          Le compte <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{user.email}</span> n’est pas autorisé à administrer le serveur VPS Orange VPN. Connectez-vous avec <span className="font-mono text-orange-500">{ADMIN_EMAIL}</span>.
+          Le compte <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{user.email}</span>{' '}
+          {!user.emailVerified ? (
+            <>n’a pas encore d’adresse e-mail vérifiée.</>
+          ) : (
+            <>
+              n’est pas autorisé à administrer le serveur VPS Orange VPN. Connectez-vous avec{' '}
+              <span className="font-mono text-orange-500">{ADMIN_EMAILS.join(' ou ')}</span>.
+            </>
+          )}
         </p>
+        {authError && (
+          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 font-medium text-left">
+            {authError}
+          </div>
+        )}
         <div className="flex flex-wrap gap-2.5 justify-center pt-1">
+          <button
+            onClick={handleGoogleSignIn}
+            disabled={signingIn}
+            className="min-h-[42px] px-4 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-2"
+          >
+            <LogIn size={15} />
+            <span>{signingIn ? 'Ouverture...' : 'Changer de compte'}</span>
+          </button>
           <button
             onClick={async () => {
               await signOut(auth);
-              handleGoogleSignIn();
             }}
-            className="min-h-[42px] px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold flex items-center gap-2"
+            className="min-h-[42px] px-4 rounded-xl bg-slate-100 dark:bg-[#1A1E29] text-slate-700 dark:text-slate-200 text-xs font-semibold"
+          >
+            Se déconnecter
+          </button>
+          <button
+            onClick={onJumpToClientSimulator}
+            className="min-h-[42px] px-4 rounded-xl bg-slate-100 dark:bg-[#1A1E29] text-slate-700 dark:text-slate-200 text-xs font-semibold"
+          >
+            Voir l’App Client
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (firestoreAccessError) {
+    return (
+      <div className="max-w-lg mx-auto rounded-3xl bg-white dark:bg-[#13161F] border border-red-500/30 p-7 text-center space-y-4">
+        <div className="w-12 h-12 mx-auto rounded-2xl bg-red-500/15 text-red-500 flex items-center justify-center">
+          <Lock size={22} />
+        </div>
+        <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+          Autorisation Firestore requise
+        </h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+          {firestoreAccessError}
+        </p>
+        <div className="flex flex-wrap gap-2.5 justify-center pt-1">
+          <button
+            onClick={handleGoogleSignIn}
+            disabled={signingIn}
+            className="min-h-[42px] px-4 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-2"
           >
             <LogIn size={15} />
-            <span>Changer de compte</span>
+            <span>{signingIn ? 'Ouverture...' : 'Changer de compte'}</span>
+          </button>
+          <button
+            onClick={async () => {
+              setFirestoreAccessError('');
+              await signOut(auth);
+            }}
+            className="min-h-[42px] px-4 rounded-xl bg-slate-100 dark:bg-[#1A1E29] text-slate-700 dark:text-slate-200 text-xs font-semibold"
+          >
+            Se déconnecter
           </button>
           <button
             onClick={onJumpToClientSimulator}
@@ -657,7 +818,8 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
           <div>
             <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Volume alloué</span>
             <div className="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
-              {stats.totalGb} <span className="text-sm font-bold text-orange-500">Go</span>
+              {stats.totalVolume.value}{' '}
+              <span className="text-sm font-bold text-orange-500">{stats.totalVolume.unit}</span>
             </div>
           </div>
           <div className="w-10 h-10 rounded-xl bg-orange-500/10 text-orange-500 flex items-center justify-center">
@@ -683,7 +845,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                     Ajouter un client (Temps réel)
                   </h2>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Saisissez l’ID App envoyé par l’utilisateur, son nom et ses Go
+                    Saisissez l’ID App envoyé par l’utilisateur, son nom et son volume en Go ou MB
                   </p>
                 </div>
               </div>
@@ -743,39 +905,61 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Forfait (Giga / Go)
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Forfait ({quotaUnitInput})
+                  </label>
+                  <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 p-0.5">
+                    {(['Go', 'MB'] as QuotaUnit[]).map((unit) => (
+                      <button
+                        key={unit}
+                        type="button"
+                        onClick={() => {
+                          if (quotaUnitInput === unit) return;
+                          setQuotaUnitInput(unit);
+                          setQuotaGbInput(unit === 'MB' ? '500' : '5');
+                        }}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors ${
+                          quotaUnitInput === unit
+                            ? 'bg-orange-500 text-white'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+                        }`}
+                      >
+                        {unit}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="relative">
                   <input
                     type="number"
-                    min="0.5"
-                    step="0.5"
+                    min={quotaUnitInput === 'MB' ? '1' : '0.1'}
+                    step={quotaUnitInput === 'MB' ? '1' : '0.5'}
                     required
                     value={quotaGbInput}
                     onChange={(e) => setQuotaGbInput(e.target.value)}
-                    className="w-full min-h-[42px] pl-3.5 pr-11 py-2 rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 text-sm font-mono font-bold text-slate-900 dark:text-white focus:border-orange-500 focus:outline-none"
+                    className="w-full min-h-[42px] pl-3.5 pr-12 py-2 rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 text-sm font-mono font-bold text-slate-900 dark:text-white focus:border-orange-500 focus:outline-none"
                   />
                   <span className="absolute right-3.5 top-2.5 text-xs font-bold text-orange-500">
-                    Go
+                    {quotaUnitInput}
                   </span>
                 </div>
               </div>
             </div>
 
             <div className="flex flex-wrap gap-1.5">
-              {['2', '5', '10', '25', '50', '100'].map((gb) => (
+              {(quotaUnitInput === 'MB' ? QUOTA_PRESETS_MB : QUOTA_PRESETS_GB).map((val) => (
                 <button
-                  key={gb}
+                  key={`${quotaUnitInput}-${val}`}
                   type="button"
-                  onClick={() => setQuotaGbInput(gb)}
+                  onClick={() => setQuotaGbInput(val)}
                   className={`px-2.5 py-1 rounded-lg text-xs font-mono font-semibold transition-colors ${
-                    quotaGbInput === gb
+                    quotaGbInput === val
                       ? 'bg-orange-500 text-white'
                       : 'bg-slate-100 dark:bg-[#0E1118] text-slate-600 dark:text-slate-300 hover:bg-orange-500/10 hover:text-orange-500'
                   }`}
                 >
-                  {gb} Go
+                  {val} {quotaUnitInput}
                 </button>
               ))}
             </div>
@@ -999,7 +1183,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                   Aucun client provisionné pour le moment
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                  Ajoutez un identifiant <code className="font-mono text-orange-500">OR-XXXX-XXXX</code> à gauche avec un nom et un volume en Go pour pousser la configuration VLESS en temps réel.
+                  Ajoutez un identifiant <code className="font-mono text-orange-500">OR-XXXX-XXXX</code> à gauche avec un nom et un volume en Go ou MB pour pousser la configuration VLESS en temps réel.
                 </p>
               </div>
             ) : (
@@ -1066,7 +1250,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
 
                         <div className="text-right tabular-nums">
                           <div className="text-sm font-extrabold text-slate-900 dark:text-white font-mono">
-                            {client.quotaGb} Go
+                            {formatQuotaDisplay(client.quotaBytes, client.quotaGb).full}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">
                             {formatBytes(client.consumedBytes)} utilisés
@@ -1089,7 +1273,15 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleQuickAdd5Gb(client)}
+                            onClick={() => handleQuickAddQuota(client, 500, 'MB')}
+                            className="min-h-[32px] px-2.5 rounded-lg bg-orange-500/10 hover:bg-orange-500/20 text-orange-700 dark:text-orange-400 text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                          >
+                            <Plus size={12} />
+                            <span>+500 MB</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickAddQuota(client, 5, 'Go')}
                             className="min-h-[32px] px-2.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold flex items-center gap-1 transition-colors"
                           >
                             <Plus size={12} />
@@ -1226,18 +1418,54 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Quota (Go)
-                  </label>
-                  <input
-                    type="number"
-                    min="0.5"
-                    step="0.5"
-                    required
-                    value={editQuotaGb}
-                    onChange={(e) => setEditQuotaGb(e.target.value)}
-                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 text-sm font-mono font-bold text-slate-900 dark:text-white focus:border-orange-500 focus:outline-none"
-                  />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Quota ({editQuotaUnit})
+                    </label>
+                    <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 p-0.5">
+                      {(['Go', 'MB'] as QuotaUnit[]).map((unit) => (
+                        <button
+                          key={unit}
+                          type="button"
+                          onClick={() => {
+                            if (editQuotaUnit === unit) return;
+                            const num = parseFloat(editQuotaGb.replace(',', '.'));
+                            if (!isNaN(num) && num > 0) {
+                              if (unit === 'MB') {
+                                setEditQuotaGb(String(Math.max(1, Math.round(num * 1024))));
+                              } else {
+                                setEditQuotaGb(String(Number((num / 1024).toFixed(2))));
+                              }
+                            } else {
+                              setEditQuotaGb(unit === 'MB' ? '500' : '5');
+                            }
+                            setEditQuotaUnit(unit);
+                          }}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors ${
+                            editQuotaUnit === unit
+                              ? 'bg-orange-500 text-white'
+                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+                          }`}
+                        >
+                          {unit}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min={editQuotaUnit === 'MB' ? '1' : '0.1'}
+                      step={editQuotaUnit === 'MB' ? '1' : '0.5'}
+                      required
+                      value={editQuotaGb}
+                      onChange={(e) => setEditQuotaGb(e.target.value)}
+                      className="w-full min-h-[42px] pl-3.5 pr-12 py-2 rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 text-sm font-mono font-bold text-slate-900 dark:text-white focus:border-orange-500 focus:outline-none"
+                    />
+                    <span className="absolute right-3.5 top-2.5 text-xs font-bold text-orange-500">
+                      {editQuotaUnit}
+                    </span>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">

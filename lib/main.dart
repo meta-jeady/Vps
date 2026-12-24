@@ -191,39 +191,120 @@ class OrangeVpnApp extends StatefulWidget {
 }
 
 class _OrangeVpnAppState extends State<OrangeVpnApp> {
-  // Thème forcé en blanc uniquement (comme demandé)
+  // 0 = thème noir (dark), 1 = thème clair (light)
+  int _themeMode = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTheme();
+  }
+
+  Future<void> _loadTheme() async {
+    final p = await SharedPreferences.getInstance();
+    final saved = p.getInt('themeMode');
+    if (mounted && (saved == 0 || saved == 1)) {
+      setState(() => _themeMode = saved!);
+    }
+  }
+
+  Future<void> _changeTheme(int mode) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setInt('themeMode', mode);
+    if (mounted) {
+      setState(() => _themeMode = mode);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final lightTheme = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      scaffoldBackgroundColor: const Color(0xFFF4F6F9),
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFFFF7900),
+        brightness: Brightness.light,
+        primary: const Color(0xFFFF7900),
+        secondary: const Color(0xFF10B981),
+        surface: Colors.white,
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        foregroundColor: Color(0xFF0F172A),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: const BorderSide(color: Color(0xFFE2E8F0)),
+        ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: Color(0xFFE2E8F0),
+        thickness: 0.7,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xFF13161F),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        contentTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500),
+      ),
+    );
+
+    final darkTheme = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: const Color(0xFF0B0D12),
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFFFF7900),
+        brightness: Brightness.dark,
+        primary: const Color(0xFFFF7900),
+        secondary: const Color(0xFF10B981),
+        surface: const Color(0xFF13161F),
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        foregroundColor: Colors.white,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: const Color(0xFF13161F),
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: const BorderSide(color: Color(0xFF242938)),
+        ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: Color(0xFF242938),
+        thickness: 0.7,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xFF1A1E29),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Color(0xFF242938)),
+        ),
+        contentTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500),
+      ),
+    );
+
     return MaterialApp(
       navigatorKey: navigatorKey,
       title: 'Orange VPN',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.light,
-        scaffoldBackgroundColor: const Color(0xFFF4F6F9),
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFFF7900),
-          brightness: Brightness.light,
-          primary: const Color(0xFFFF7900),
-          secondary: const Color(0xFF10B981),
-          surface: Colors.white,
-        ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          foregroundColor: Color(0xFF0F172A),
-        ),
-        snackBarTheme: SnackBarThemeData(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xFF13161F),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          contentTextStyle: const TextStyle(color: Colors.white),
-        ),
-      ),
+      theme: lightTheme,
+      darkTheme: darkTheme,
+      themeMode: _themeMode == 1 ? ThemeMode.light : ThemeMode.dark,
       home: HomeScreen(
-        themeMode: 1, // forcé en blanc
-        onThemeChanged: (_) {}, // thème sombre désactivé
+        themeMode: _themeMode,
+        onThemeChanged: _changeTheme,
       ),
     );
   }
@@ -256,7 +337,7 @@ String _generateInstallationId() {
   return 'OR-$part1-$part2';
 }
 
-// ========== BOUCLIER ORANGE (LOGO WIDGET) ==========
+// ========== LOGO ROND ORANGE VPN (WIDGET GLOBAL) ==========
 class OrangeShield extends StatelessWidget {
   final double size;
   final bool isGlowing;
@@ -273,17 +354,25 @@ class OrangeShield extends StatelessWidget {
         boxShadow: isGlowing
             ? [
                 BoxShadow(
-                  color: const Color(0xFFFF7900).withOpacity(0.40),
-                  blurRadius: size * 0.45,
-                  spreadRadius: 2,
-                )
+                  color: const Color(0xFFFF7900).withOpacity(0.32),
+                  blurRadius: size * 0.42,
+                  spreadRadius: 1.5,
+                  offset: Offset(0, size * 0.08),
+                ),
               ]
             : null,
       ),
-      child: Center(
-        child: CustomPaint(
-          size: Size(size, size),
-          painter: _OrangeShieldPainter(),
+      child: ClipOval(
+        child: Image.asset(
+          'assets/logo_round.png',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.high,
+          errorBuilder: (_, __, ___) => CustomPaint(
+            size: Size(size, size),
+            painter: _OrangeShieldPainter(),
+          ),
         ),
       ),
     );
@@ -361,6 +450,8 @@ class _HomeScreenState extends State<HomeScreen>
   late AnimationController _pulseController;
   late AnimationController _rotateController;
   late Animation<double> _pulseAnimation;
+  final PageController _pageController = PageController();
+  int _currentPage = 0;
 
   String statut = "DÉCONNECTÉ";
   bool estConnecte = false;
@@ -431,11 +522,11 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? _panelSyncTimer;
   bool _isPanelSuspended = false;
   bool _isSyncingPanel = false;
-  static const String _panelProjectId = "lucid-purpose-mklwk";
+  static const String _panelProjectId = "intricate-mile-5v4kj";
   static const String _panelDatabaseId =
-      "ai-studio-lavmx-00dfcb60-acd0-4026-a3b8-79088a94e0e6";
+      "ai-studio-vps-ba0485bf-ab00-4b88-ba75-82d2a4430f12";
   static const String _panelApiKey =
-      "AIzaSyA_Sd2hzUZ1CECeX_0Mc68qreGljiOURF0";
+      "AIzaSyCVE6ZByoNGhZKUwAVNQjawrANrYbrScbw";
   static const String _broadcastUrl =
       "https://raw.githubusercontent.com/meta-jeady/Versan/main/public/broadcast.json";
   static const String _updateUrl =
@@ -452,7 +543,7 @@ class _HomeScreenState extends State<HomeScreen>
     [22, 6],  // 22:06
   ];
 
-  bool get isLight => true; // Thème forcé en blanc uniquement
+  bool get isLight => widget.themeMode == 1;
 
   // Professional Slate, Alabaster & Signature Orange Palette (60-30-10)
   Color get bg => isLight ? const Color(0xFFF4F6F9) : const Color(0xFF0B0D12);
@@ -618,6 +709,7 @@ class _HomeScreenState extends State<HomeScreen>
     _panelSyncTimer?.cancel();
     _pulseController.dispose();
     _rotateController.dispose();
+    _pageController.dispose();
     hostCtrl.dispose();
     configCtrl.dispose();
     super.dispose();
@@ -1542,12 +1634,46 @@ class _HomeScreenState extends State<HomeScreen>
             borderRadius: BorderRadius.circular(24),
             side: BorderSide(color: border),
           ),
-          contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+          contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const OrangeShield(size: 56, isGlowing: true),
+                SizedBox(
+                  width: double.infinity,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: OrangeShield(size: 56, isGlowing: true),
+                      ),
+                      Positioned(
+                        top: 0,
+                        right: 0,
+                        child: Tooltip(
+                          message: "Fermer",
+                          child: Material(
+                            color: surface,
+                            shape: CircleBorder(side: BorderSide(color: border)),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () => Navigator.pop(ctx),
+                              child: Padding(
+                                padding: const EdgeInsets.all(7),
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: text2,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 14),
                 Text(
                   "Bienvenue sur Orange VPN",
@@ -1590,17 +1716,17 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        "1. Copiez un lien orange:// (AES-256) ou VLESS / VMess.",
+                        "1. Envoyez votre ID appareil (OR-XXXX-XXXX) à l'administrateur pour activer votre accès.",
                         style: TextStyle(fontSize: 12.5, height: 1.4, color: text2),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        "2. Appuyez sur Importer ou Coller : Host, Path et serveur sont configurés automatiquement.",
+                        "2. Dès l'activation depuis le panel administrateur, votre profil se synchronise automatiquement.",
                         style: TextStyle(fontSize: 12.5, height: 1.4, color: text2),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        "3. Touchez l'emblème central pour activer la protection.",
+                        "3. Touchez le logo rond central pour démarrer. Glissez l'écran vers la gauche pour voir les logs.",
                         style: TextStyle(fontSize: 12.5, height: 1.4, color: text2),
                       ),
                     ],
@@ -1720,9 +1846,9 @@ class _HomeScreenState extends State<HomeScreen>
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                child: const Text(
-                  "Commencer",
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                child: Text(
+                  canDismissForever ? "Commencer" : "Fermer",
+                  style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
                 ),
               ),
             ),
@@ -2192,8 +2318,43 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     if (raw.isEmpty) {
-      addLog("Aucune configuration");
-      showSnack("Veuillez appuyer sur « Coller la configuration »", orangeAccent);
+      addLog("Compte non activé — en attente d'activation par l'administrateur");
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: isLight ? const Color(0xFF13161F) : const Color(0xFF1A1E29),
+          duration: const Duration(seconds: 4),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: orangeAccent.withOpacity(0.45)),
+          ),
+          content: Row(
+            children: [
+              Icon(Icons.lock_clock_rounded, color: orangeAccent, size: 19),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  "Veuillez envoyer votre ID à l'administrateur pour l'activation.",
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          action: installationId.isNotEmpty
+              ? SnackBarAction(
+                  label: "COPIER",
+                  textColor: orangeAccent,
+                  onPressed: _copyInstallationId,
+                )
+              : null,
+        ),
+      );
       return;
     }
 
@@ -2295,17 +2456,24 @@ class _HomeScreenState extends State<HomeScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(color: border),
+        ),
         title: Row(
           children: [
-            const OrangeShield(size: 26),
-            const SizedBox(width: 10),
-            Text(
-              "Coller la configuration",
-              style: TextStyle(
-                color: text,
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
+            const OrangeShield(size: 30, isGlowing: true),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                "Importer une configuration",
+                style: TextStyle(
+                  color: text,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
+                ),
               ),
             ),
           ],
@@ -2315,22 +2483,30 @@ class _HomeScreenState extends State<HomeScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              "Collez votre lien VLESS, VMess ou profil chiffré. L'application configure automatiquement le Host, le Path et le serveur !",
-              style: TextStyle(color: text2, fontSize: 12.5),
+              "Collez votre lien VLESS, VMess ou profil Orange AES-256. Host, Path et serveur sont configurés automatiquement.",
+              style: TextStyle(color: text2, fontSize: 12.5, height: 1.4),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             TextField(
               controller: textCtrl,
               maxLines: 4,
-              style: TextStyle(color: text, fontSize: 13, fontFamily: 'monospace'),
+              style: TextStyle(color: text, fontSize: 12.5, fontFamily: 'monospace'),
               decoration: InputDecoration(
                 hintText: "vless://... ou orange://config/...",
                 hintStyle: TextStyle(color: text3),
                 filled: true,
                 fillColor: surface,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: border),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: border),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: orangeAccent, width: 1.5),
                 ),
               ),
             ),
@@ -2339,17 +2515,19 @@ class _HomeScreenState extends State<HomeScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text("Annuler", style: TextStyle(color: text2)),
+            child: Text("Annuler", style: TextStyle(color: text2, fontWeight: FontWeight.w600)),
           ),
           ElevatedButton.icon(
             onPressed: () => Navigator.pop(ctx, textCtrl.text.trim()),
             icon: const Icon(Icons.check_rounded, size: 18),
-            label: const Text("Appliquer"),
+            label: const Text("Appliquer", style: TextStyle(fontWeight: FontWeight.w700)),
             style: ElevatedButton.styleFrom(
               backgroundColor: orangeAccent,
               foregroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
               ),
             ),
           ),
@@ -2935,72 +3113,142 @@ class _HomeScreenState extends State<HomeScreen>
     return Scaffold(
       backgroundColor: bg,
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-      floatingActionButton: ValueListenableBuilder<bool>(
-        valueListenable: HotspotProxyService.instance.isRunningNotifier,
-        builder: (context, isHotspotActive, _) {
-          return FloatingActionButton.extended(
-            heroTag: 'hotspot_share_fab',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => HotspotSharePage(
-                    isVpnConnected: estConnecte,
-                    isLight: isLight,
-                    onLog: addLog,
+      floatingActionButton: _currentPage == 0
+          ? ValueListenableBuilder<bool>(
+              valueListenable: HotspotProxyService.instance.isRunningNotifier,
+              builder: (context, isHotspotActive, _) {
+                return FloatingActionButton.extended(
+                  heroTag: 'hotspot_share_fab',
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => HotspotSharePage(
+                          isVpnConnected: estConnecte,
+                          isLight: isLight,
+                          onLog: addLog,
+                        ),
+                      ),
+                    );
+                  },
+                  backgroundColor: isHotspotActive ? green : orangeAccent,
+                  foregroundColor: Colors.white,
+                  elevation: 3,
+                  icon: const Icon(Icons.wifi_tethering_rounded, size: 19),
+                  label: Text(
+                    isHotspotActive ? "Hotspot Actif" : "Partager VPN",
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                      letterSpacing: 0.1,
+                    ),
                   ),
-                ),
-              );
-            },
-            backgroundColor: isHotspotActive ? green : orangeAccent,
-            foregroundColor: Colors.white,
-            elevation: 4,
-            icon: const Icon(Icons.wifi_tethering_rounded, size: 20),
-            label: Text(
-              isHotspotActive ? "Hotspot Actif" : "Partager VPN",
-              style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 12.5,
-                letterSpacing: 0.2,
+                );
+              },
+            )
+          : null,
+      body: SafeArea(
+        child: PageView(
+          controller: _pageController,
+          onPageChanged: (index) => setState(() => _currentPage = index),
+          children: [
+            // PAGE 0 : Interface principale Orange VPN
+            SingleChildScrollView(
+              physics: const ClampingScrollPhysics(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 16, 0),
+                    child: Column(
+                      children: [
+                        _buildHeader(),
+                        const SizedBox(height: 16),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Column(
+                            children: [
+                              if (hasUserName) ...[
+                                _buildGreetingStrip(),
+                                const SizedBox(height: 16),
+                              ],
+                              _buildModeAndSpeedBar(),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Full-width Hero Stage: thin live graph running right through the center of the round logo power button
+                  _buildPowerButtonSection(),
+
+                  const SizedBox(height: 14),
+
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Column(
+                      children: [
+                        _buildQuotaAndTrafficSection(),
+                        const SizedBox(height: 16),
+                        _buildAutoConfigSection(),
+                        const SizedBox(height: 18),
+                        // Indicateur discret de glissement vers les logs
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 16,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: orangeAccent,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Container(
+                              width: 5,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: text3.withOpacity(0.45),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              "Glisser à gauche pour les logs",
+                              style: TextStyle(
+                                color: text3,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        _buildFooter(),
+                        const SizedBox(height: 84),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-          );
-        },
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const ClampingScrollPhysics(),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                _buildHeader(),
-                const SizedBox(height: 14),
 
-                // Bandeau d'accueil personnalisé & état d'abonnement
-                if (hasUserName) ...[
-                  _buildGreetingStrip(),
-                  const SizedBox(height: 14),
-                ],
-
-                _buildModeAndSpeedBar(),
-                const SizedBox(height: 20),
-
-                _buildPowerButtonSection(),
-                const SizedBox(height: 20),
-
-                _buildQuotaAndTrafficSection(),
-                const SizedBox(height: 18),
-
-                _buildAutoConfigSection(),
-                const SizedBox(height: 24),
-
-                _buildFooter(),
-                const SizedBox(height: 76),
-              ],
+            // PAGE 1 : Logs (accessible en glissant l'écran vers la gauche)
+            LogsScreen(
+              logs: logs,
+              onClear: () => setState(() => logs.clear()),
+              isLight: isLight,
+              embedded: true,
+              onBack: () => _pageController.animateToPage(
+                0,
+                duration: const Duration(milliseconds: 280),
+                curve: Curves.easeOutCubic,
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -3008,33 +3256,43 @@ class _HomeScreenState extends State<HomeScreen>
 
   /// Bandeau discret d'accueil personnalisé
   Widget _buildGreetingStrip() {
-    String subtitle = "Profil actif • ID $installationId";
+    String subtitle = "Profil actif";
     if (lockedExpireDate != null) {
       final daysLeft = lockedExpireDate!.difference(DateTime.now()).inDays;
       final d = lockedExpireDate!;
       final dateStr =
           "${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}";
       subtitle = daysLeft >= 0
-          ? "Expire le $dateStr ($daysLeft j restants)"
+          ? "Expire le $dateStr ($daysLeft j)"
           : "Forfait expiré le $dateStr";
     }
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: card,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: border),
+        boxShadow: isLight
+            ? [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.03),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : null,
       ),
       child: Row(
         children: [
           Container(
-            width: 36,
-            height: 36,
+            width: 38,
+            height: 38,
             decoration: BoxDecoration(
-              color: orangeAccent.withOpacity(0.10),
-              borderRadius: BorderRadius.circular(10),
+              shape: BoxShape.circle,
+              color: orangeAccent.withOpacity(0.11),
+              border: Border.all(color: orangeAccent.withOpacity(0.22)),
             ),
             alignment: Alignment.center,
             child: Text(
@@ -3058,6 +3316,7 @@ class _HomeScreenState extends State<HomeScreen>
                     color: text,
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
+                    letterSpacing: -0.1,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -3065,7 +3324,7 @@ class _HomeScreenState extends State<HomeScreen>
                   subtitle,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: text2,
+                    color: text3,
                     fontSize: 11.5,
                     fontWeight: FontWeight.w500,
                   ),
@@ -3073,17 +3332,12 @@ class _HomeScreenState extends State<HomeScreen>
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           InkWell(
             onTap: _copyInstallationId,
             borderRadius: BorderRadius.circular(10),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: orangeAccent.withOpacity(0.10),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: orangeAccent.withOpacity(0.28)),
-              ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -3091,36 +3345,56 @@ class _HomeScreenState extends State<HomeScreen>
                     installationId.isEmpty ? "..." : installationId,
                     style: TextStyle(
                       color: orangeAccent,
-                      fontSize: 11,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w800,
                       fontFamily: 'monospace',
                     ),
                   ),
                   const SizedBox(width: 5),
-                  Icon(Icons.copy_rounded, size: 13, color: orangeAccent),
+                  Icon(Icons.copy_rounded, size: 13.5, color: orangeAccent),
                 ],
               ),
             ),
           ),
-          const SizedBox(width: 4),
+          Container(
+            width: 1,
+            height: 20,
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            color: border,
+          ),
           IconButton(
             onPressed: () => _syncFromVpsPanel(manual: true),
             tooltip: "Synchroniser avec le Panel VPS",
-            icon: Icon(Icons.sync_rounded, color: orangeAccent, size: 20),
+            icon: Icon(Icons.sync_rounded, color: text2, size: 19),
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
           ),
         ],
       ),
     );
   }
 
-  /// Header épuré : Bouclier Orange + Titre Orange VPN + Statut + Menu
+  /// Header épuré : bouton À propos à gauche + Logo rond + Titre + Thème + Paramètres
   Widget _buildHeader() {
     return Row(
       children: [
-        OrangeShield(size: 36, isGlowing: estConnecte || enCours),
-        const SizedBox(width: 12),
+        IconButton(
+          icon: Icon(Icons.info_outline_rounded, color: text2, size: 21),
+          tooltip: "À propos",
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _showWelcomeDialog(canDismissForever: false),
+        ),
+        const SizedBox(width: 2),
+        ClipOval(
+          child: Image.asset(
+            'assets/logo_round.png',
+            width: 36,
+            height: 36,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.high,
+          ),
+        ),
+        const SizedBox(width: 10),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -3129,58 +3403,37 @@ class _HomeScreenState extends State<HomeScreen>
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 color: text,
-                fontSize: 20,
-                letterSpacing: -0.3,
+                fontSize: 18.5,
+                letterSpacing: -0.4,
               ),
             ),
-            Row(
-              children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: statusColor,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  estConnecte
-                      ? "Protégé"
-                      : enCours
-                          ? "Connexion..."
-                          : "Déconnecté",
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: statusColor,
-                  ),
-                ),
-              ],
+            Text(
+              estConnecte
+                  ? "Protégé"
+                  : enCours
+                      ? "Connexion en cours..."
+                      : (_isPanelSuspended
+                          ? "Accès suspendu"
+                          : (hasConfig ? "Activé" : "En attente d'activation")),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: _isPanelSuspended
+                    ? red
+                    : (!hasConfig && !estConnecte && !enCours ? orangeAccent : statusColor),
+              ),
             ),
           ],
         ),
         const Spacer(),
         IconButton(
-          icon: Icon(Icons.info_outline_rounded, color: text2, size: 21),
-          tooltip: "Message de bienvenue",
-          onPressed: () => _showWelcomeDialog(canDismissForever: false),
-        ),
-        IconButton(
-          icon: Icon(Icons.terminal_rounded, color: text2, size: 21),
-          tooltip: "Logs",
-          onPressed: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => LogsScreen(
-                  logs: logs,
-                  onClear: () => setState(() => logs.clear()),
-                  isLight: isLight,
-                ),
-              ),
-            );
-          },
+          icon: Icon(
+            isLight ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+            color: text2,
+            size: 20,
+          ),
+          tooltip: isLight ? "Passer au thème noir" : "Passer au thème clair",
+          onPressed: () => widget.onThemeChanged(isLight ? 0 : 1),
         ),
         IconButton(
           icon: Icon(Icons.settings_rounded, color: text2, size: 21),
@@ -3206,51 +3459,19 @@ class _HomeScreenState extends State<HomeScreen>
           color: card,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           onSelected: (v) {
-            if (v == 'paste') pasteAndAutoConfigure();
-            if (v == 'export') exportConfig();
-            if (v == 'clean') cleanConfig();
+            if (v == 'sync') _syncFromVpsPanel(manual: true);
             if (v == 'whatsapp') _openWhatsAppGroup();
             if (v == 'reset_app') _resetEntireApp();
           },
           itemBuilder: (_) => [
             PopupMenuItem(
-              value: 'paste',
+              value: 'sync',
               child: Row(
                 children: [
-                  Icon(Icons.lock_open_rounded, size: 18, color: orangeAccent),
+                  Icon(Icons.sync_rounded, size: 18, color: orangeAccent),
                   const SizedBox(width: 12),
-                  Text("Importer lien chiffré Orange",
+                  Text("Vérifier l'activation",
                       style: TextStyle(color: text, fontSize: 13.5)),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              value: 'export',
-              enabled: !isLocked && hasConfig,
-              child: Row(
-                children: [
-                  Icon(Icons.key_rounded,
-                      size: 18,
-                      color: !isLocked && hasConfig ? orangeAccent : Colors.grey),
-                  const SizedBox(width: 12),
-                  Text("Générer / Régénérer lien Orange",
-                      style: TextStyle(
-                          color: !isLocked && hasConfig ? text : Colors.grey,
-                          fontSize: 13.5)),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              value: 'clean',
-              enabled: hasConfig,
-              child: Row(
-                children: [
-                  Icon(Icons.delete_outline_rounded,
-                      size: 18, color: hasConfig ? red : Colors.grey),
-                  const SizedBox(width: 12),
-                  Text("Effacer la configuration",
-                      style: TextStyle(
-                          color: hasConfig ? text : Colors.grey, fontSize: 13.5)),
                 ],
               ),
             ),
@@ -3258,7 +3479,7 @@ class _HomeScreenState extends State<HomeScreen>
               value: 'whatsapp',
               child: Row(
                 children: [
-                  Icon(Icons.chat_rounded, size: 18, color: const Color(0xFF25D366)),
+                  const Icon(Icons.chat_rounded, size: 18, color: Color(0xFF25D366)),
                   const SizedBox(width: 12),
                   Text("Rejoindre le groupe WhatsApp",
                       style: TextStyle(color: text, fontSize: 13.5)),
@@ -3283,25 +3504,35 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// Barre compacte contenant le sélecteur de mode et les débits
+  /// Barre épurée : sélecteur de protocole et débits en direct
   Widget _buildModeAndSpeedBar() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       decoration: BoxDecoration(
         color: card,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: border),
+        boxShadow: isLight
+            ? [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.03),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : null,
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          // Menu de sélection du protocole (compact)
+          Icon(Icons.tune_rounded, size: 16, color: orangeAccent),
+          const SizedBox(width: 8),
           DropdownButtonHideUnderline(
             child: DropdownButton<String>(
               value: modeSelectionne,
               dropdownColor: card,
+              borderRadius: BorderRadius.circular(14),
               icon: Icon(Icons.keyboard_arrow_down_rounded,
-                  color: orangeAccent, size: 18),
+                  color: text2, size: 18),
               style: TextStyle(
                 color: text,
                 fontSize: 13,
@@ -3320,293 +3551,375 @@ class _HomeScreenState extends State<HomeScreen>
                     },
             ),
           ),
-          // Chips Débits compacts
-          Row(
-            children: [
-              _speedTag(Icons.arrow_upward_rounded, currentUpSpeed, Colors.amber),
-              const SizedBox(width: 8),
-              _speedTag(Icons.arrow_downward_rounded, currentDownSpeed, green),
-            ],
+          const Spacer(),
+          _speedTag(Icons.arrow_upward_rounded, currentUpSpeed, orangeAccent),
+          Container(
+            width: 1,
+            height: 16,
+            margin: const EdgeInsets.symmetric(horizontal: 10),
+            color: border,
           ),
+          _speedTag(Icons.arrow_downward_rounded, currentDownSpeed, green),
         ],
       ),
     );
   }
 
   Widget _speedTag(IconData icon, double speed, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.10),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 4),
-          Text(
-            "${speed.toStringAsFixed(1)} KB/s",
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Section Quota + Volume total + Graphique de connexion
-  Widget _buildQuotaAndTrafficSection() {
-    final totalSession = uploadTotal + downloadTotal;
-    final hasQuota = dataQuotaBytes != null && dataQuotaBytes! > 0;
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Volume total consommé (toujours visible)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                "VOLUME CONSOMMÉ",
-                style: TextStyle(
-                  color: orangeAccent,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.7,
-                ),
-              ),
-              Text(
-                formatBytes(hasQuota ? consumedBytes : totalSession),
-                style: TextStyle(
-                  color: text,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  fontFamily: 'monospace',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // Barre de quota (si définie)
-          if (hasQuota) ...[
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  isQuotaExhausted ? "QUOTA ÉPUISÉ" : "Quota restant",
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: isQuotaExhausted ? red : text2,
-                  ),
-                ),
-                Text(
-                  "${formatBytes(consumedBytes)} / ${formatBytes(dataQuotaBytes!)}",
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                    color: isQuotaExhausted ? red : text,
-                    fontFamily: 'monospace',
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: quotaProgress,
-                minHeight: 10,
-                backgroundColor: surface,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  isQuotaExhausted
-                      ? red
-                      : (quotaProgress > 0.85 ? const Color(0xFFF59E0B) : green),
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              isQuotaExhausted
-                  ? "Ce lien ne peut plus être utilisé (quota atteint)."
-                  : "La barre ne se réinitialise pas après déconnexion.",
-              style: TextStyle(fontSize: 10.5, color: text3),
-            ),
-            const SizedBox(height: 14),
-          ],
-
-          // Mini graphique de trafic (points récents)
-          if (uploadPoints.isNotEmpty || downloadPoints.isNotEmpty) ...[
-            Text(
-              "GRAPHIQUE DE CONNEXION",
-              style: TextStyle(
-                color: orangeAccent,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.7,
-              ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 70,
-              width: double.infinity,
-              child: CustomPaint(
-                painter: _TrafficGraphPainter(
-                  uploadPoints: List.from(uploadPoints),
-                  downloadPoints: List.from(downloadPoints),
-                  upColor: Colors.amber,
-                  downColor: green,
-                  isLight: isLight,
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(width: 10, height: 3, color: Colors.amber),
-                const SizedBox(width: 4),
-                Text("Upload", style: TextStyle(fontSize: 9.5, color: text3)),
-                const SizedBox(width: 14),
-                Container(width: 10, height: 3, color: green),
-                const SizedBox(width: 4),
-                Text("Download", style: TextStyle(fontSize: 9.5, color: text3)),
-              ],
-            ),
-          ] else ...[
-            Center(
-              child: Text(
-                "Le graphique apparaîtra après la première connexion",
-                style: TextStyle(fontSize: 11, color: text3),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  /// Centre de connexion : Personnage encadré par un anneau d'état épuré
-  Widget _buildPowerButtonSection() {
-    final bool isActive = estConnecte || enCours;
-    final Color ringColor = estConnecte
-        ? green
-        : (enCours ? orangeAccent : border);
-
-    return Column(
+    return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        GestureDetector(
-          onTap: toggle,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 280),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: card,
-              border: Border.all(
-                color: isActive ? ringColor.withOpacity(0.55) : border,
-                width: isActive ? 2.5 : 1.2,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: isActive
-                      ? ringColor.withOpacity(0.16)
-                      : const Color(0xFF0F172A).withOpacity(0.05),
-                  blurRadius: isActive ? 28 : 16,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 320),
-              transitionBuilder: (child, animation) {
-                return ScaleTransition(
-                  scale: animation,
-                  child: FadeTransition(opacity: animation, child: child),
-                );
-              },
-              child: Image.asset(
-                isActive ? 'assets/character_on.png' : 'assets/character_off.png',
-                key: ValueKey(isActive ? 'on' : 'off'),
-                width: 220,
-                height: 220,
-                fit: BoxFit.contain,
-                filterQuality: FilterQuality.high,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-
-        if (estConnecte)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-            decoration: BoxDecoration(
-              color: green.withOpacity(0.10),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: green.withOpacity(0.30)),
-            ),
-            child: Text(
-              "Session  $connectionTime",
-              style: TextStyle(
-                color: greenDark,
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-                fontFamily: 'monospace',
-                letterSpacing: 1.0,
-              ),
-            ),
-          ),
-
-        const SizedBox(height: 8),
+        Icon(icon, size: 13, color: color),
+        const SizedBox(width: 4),
         Text(
-          estConnecte
-              ? "Tunnel chiffré actif • Appuyez pour déconnecter"
-              : enCours
-                  ? "Négociation du tunnel sécurisé..."
-                  : "Appuyez sur l'emblème pour vous connecter",
-          textAlign: TextAlign.center,
+          "${speed.toStringAsFixed(1)} KB/s",
           style: TextStyle(
-            color: estConnecte
-                ? greenDark
-                : (enCours ? orangeAccent : text2),
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            fontFamily: 'monospace',
+            color: text,
           ),
         ),
       ],
     );
   }
 
-  /// Section de configuration automatique (Pas de saisie manuelle : Coller et tout se remplit)
+  /// Section Consommation : Jauge circulaire pure (aucune barre horizontale)
+  Widget _buildQuotaAndTrafficSection() {
+    final totalSession = uploadTotal + downloadTotal;
+    final hasQuota = dataQuotaBytes != null && dataQuotaBytes! > 0;
+    final double ratio = hasQuota
+        ? quotaProgress
+        : (estConnecte ? ((totalSession % (200 * 1024 * 1024)) / (200 * 1024 * 1024)) : 0.0);
+    final Color ringColor = isQuotaExhausted
+        ? red
+        : (hasQuota
+            ? (ratio > 0.85 ? const Color(0xFFF59E0B) : orangeAccent)
+            : (estConnecte ? green : orangeAccent));
+    final String remainingText = hasQuota
+        ? formatBytes((dataQuotaBytes! - consumedBytes).clamp(0, dataQuotaBytes!))
+        : "Illimité";
+    final int percentInt = hasQuota ? (ratio * 100).round().clamp(0, 100) : 0;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+      decoration: BoxDecoration(
+        color: card,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: border),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withOpacity(0.03),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          // Cercle de consommation principal
+          SizedBox(
+            width: 126,
+            height: 126,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                CustomPaint(
+                  size: const Size(126, 126),
+                  painter: _CircularQuotaPainter(
+                    progress: hasQuota ? ratio : (estConnecte ? 0.25 + ratio * 0.65 : 0.0),
+                    trackColor: surface,
+                    progressColor: ringColor,
+                    strokeWidth: 8.5,
+                  ),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      formatBytes(hasQuota ? consumedBytes : totalSession),
+                      style: TextStyle(
+                        color: text,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        fontFamily: 'monospace',
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      hasQuota ? "$percentInt% utilisé" : "Session",
+                      style: TextStyle(
+                        color: isQuotaExhausted ? red : text2,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 20),
+
+          // Informations synthétiques à droite du cercle
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "Consommation",
+                  style: TextStyle(
+                    color: orangeAccent,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  hasQuota
+                      ? (isQuotaExhausted ? "Quota épuisé" : "$remainingText restants")
+                      : "Volume illimité",
+                  style: TextStyle(
+                    color: isQuotaExhausted ? red : text,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (hasQuota)
+                  _infoRow("Forfait", formatBytes(dataQuotaBytes!))
+                else
+                  _infoRow("Téléchargé", formatBytes(downloadTotal)),
+                const SizedBox(height: 5),
+                _infoRow("Envoyé", formatBytes(uploadTotal)),
+                const SizedBox(height: 10),
+                Text(
+                  hasQuota
+                      ? (isQuotaExhausted
+                          ? "Ce lien ne peut plus être utilisé."
+                          : "Alerte auto tous les 100 / 200 Mo · persiste après déconnexion.")
+                      : "Suivi continu de votre trafic chiffré.",
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: text3,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Centre de connexion premium : Bouton Start rond = Logo officiel de l'application
+  /// traversé de bord à bord par un graphique de débit très fin
+  Widget _buildPowerButtonSection() {
+    final bool isActive = estConnecte || enCours;
+    final Color accentRing = estConnecte
+        ? green
+        : (enCours ? orangeAccent : orangeAccent.withOpacity(0.55));
+
+    return Column(
+      children: [
+        // Scène plein écran : Graphique fin traversant le milieu exact du bouton rond
+        SizedBox(
+          width: double.infinity,
+          height: 232,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              // Graphique ultra-fin couvrant toute la largeur au milieu du bouton
+              Positioned(
+                left: 0,
+                right: 0,
+                height: 108,
+                child: CustomPaint(
+                  painter: _TrafficGraphPainter(
+                    uploadPoints: List.from(uploadPoints),
+                    downloadPoints: List.from(downloadPoints),
+                    upColor: orangeAccent,
+                    downColor: green,
+                    isLight: isLight,
+                    isActive: estConnecte,
+                  ),
+                ),
+              ),
+
+              // Halo ambiant doux derrière le logo rond
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 320),
+                width: isActive ? 202 : 186,
+                height: isActive ? 202 : 186,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: estConnecte
+                      ? green.withOpacity(0.08)
+                      : (enCours
+                          ? orangeAccent.withOpacity(0.09)
+                          : orangeAccent.withOpacity(0.04)),
+                ),
+              ),
+
+              // Anneau fin de rotation pendant la connexion
+              if (enCours)
+                RotationTransition(
+                  turns: _rotateController,
+                  child: CustomPaint(
+                    size: const Size(182, 182),
+                    painter: _ConnectingArcPainter(color: orangeAccent),
+                  ),
+                ),
+
+              // Bouton Start Rond = Logo officiel de l'application (personnages supprimés)
+              ScaleTransition(
+                scale: estConnecte
+                    ? _pulseAnimation
+                    : const AlwaysStoppedAnimation(1.0),
+                child: Material(
+                  color: Colors.transparent,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    onTap: toggle,
+                    customBorder: const CircleBorder(),
+                    splashColor: accentRing.withOpacity(0.22),
+                    highlightColor: accentRing.withOpacity(0.10),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 280),
+                      width: 164,
+                      height: 164,
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: card,
+                        border: Border.all(
+                          color: isActive ? accentRing : orangeAccent.withOpacity(0.35),
+                          width: isActive ? 2.5 : 1.5,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: estConnecte
+                                ? green.withOpacity(0.28)
+                                : orangeAccent.withOpacity(isActive ? 0.28 : 0.16),
+                            blurRadius: isActive ? 34 : 24,
+                            spreadRadius: isActive ? 2 : 0,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          ClipOval(
+                            child: ColorFiltered(
+                              colorFilter: estConnecte
+                                  ? ColorFilter.mode(
+                                      green.withOpacity(0.18),
+                                      BlendMode.srcATop,
+                                    )
+                                  : const ColorFilter.mode(
+                                      Colors.transparent,
+                                      BlendMode.dst,
+                                    ),
+                              child: Image.asset(
+                                'assets/logo_round.png',
+                                width: 150,
+                                height: 150,
+                                fit: BoxFit.cover,
+                                filterQuality: FilterQuality.high,
+                              ),
+                            ),
+                          ),
+                          // Anneau intérieur ultra-fin blanc/émeraude pour finition horlogère
+                          Container(
+                            width: 150,
+                            height: 150,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: estConnecte
+                                    ? green.withOpacity(0.85)
+                                    : Colors.white.withOpacity(0.32),
+                                width: estConnecte ? 2.5 : 1.0,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+
+        // Temps de session + état épuré (aucun pill flashy)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            children: [
+              Text(
+                estConnecte
+                    ? "Session active · $connectionTime"
+                    : enCours
+                        ? "Connexion au serveur..."
+                        : (_isPanelSuspended ? "Accès suspendu" : "Appuyez pour démarrer"),
+                style: TextStyle(
+                  color: _isPanelSuspended
+                      ? red
+                      : (estConnecte
+                          ? greenDark
+                          : (enCours ? orangeAccent : text)),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
+                  fontFamily: estConnecte ? 'monospace' : null,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                estConnecte
+                    ? "Trafic chiffré via ${detectedHost.isNotEmpty ? detectedHost : 'Orange VPN'}"
+                    : enCours
+                        ? "Négociation TLS et routage Xray en cours"
+                        : "Upload (Orange) · Download (Vert)",
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: text3,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Section Activation administrateur (aucune configuration ou importation manuelle)
   Widget _buildAutoConfigSection() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: card,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: border),
         boxShadow: isLight
             ? [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                )
+                  color: Colors.black.withOpacity(0.035),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
               ]
             : null,
       ),
@@ -3617,155 +3930,104 @@ class _HomeScreenState extends State<HomeScreen>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                "CONFIGURATION AUTOMATIQUE",
+                "ACTIVATION DU COMPTE",
                 style: TextStyle(
                   color: orangeAccent,
                   fontSize: 10.5,
                   fontWeight: FontWeight.w800,
-                  letterSpacing: 0.8,
+                  letterSpacing: 1.0,
                 ),
               ),
-              if (hasConfig)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isLocked
-                        ? Colors.red.withOpacity(0.12)
-                        : green.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(6),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _isPanelSuspended
+                        ? Icons.block_rounded
+                        : (hasConfig ? Icons.verified_rounded : Icons.schedule_rounded),
+                    size: 13.5,
+                    color: _isPanelSuspended
+                        ? red
+                        : (hasConfig ? green : orangeAccent),
                   ),
-                  child: Text(
-                    isLocked ? "SÉCURISÉ AES" : "CONFIGURÉ",
+                  const SizedBox(width: 5),
+                  Text(
+                    _isPanelSuspended
+                        ? "SUSPENDU"
+                        : (hasConfig ? "ACTIVÉ" : "EN ATTENTE"),
                     style: TextStyle(
-                      color: isLocked ? Colors.redAccent : green,
-                      fontSize: 9,
+                      color: _isPanelSuspended
+                          ? red
+                          : (hasConfig ? green : orangeAccent),
+                      fontSize: 10,
                       fontWeight: FontWeight.w800,
+                      letterSpacing: 0.5,
                     ),
                   ),
-                ),
+                ],
+              ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
-          // Si aucune configuration : Boutons clairs Import + Coller
           if (!hasConfig) ...[
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: pasteAndAutoConfigure,
-                icon: const Icon(Icons.lock_open_rounded, size: 20),
-                label: const Text(
-                  "Importer lien Orange (chiffré AES)",
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: orangeAccent,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  elevation: 2,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: pasteAndAutoConfigure,
-                icon: Icon(Icons.content_paste_rounded, size: 18, color: orangeAccent),
-                label: Text(
-                  "Coller lien VLESS / VMess",
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: orangeAccent,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide(color: orangeAccent.withOpacity(0.7)),
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Center(
-              child: Text(
-                "Copiez un lien orange://... (AES) ou vless:// / vmess://\npuis appuyez sur le bouton correspondant.\nL'application configure automatiquement Host & Path.",
-                textAlign: TextAlign.center,
-                style: TextStyle(color: text3, fontSize: 11, height: 1.35),
-              ),
-            ),
-          ] else ...[
-            // Si une configuration est chargée : Affichage synthétique des champs extraits
             Container(
-              padding: const EdgeInsets.all(12),
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: surface,
-                borderRadius: BorderRadius.circular(12),
+                color: surface.withOpacity(isLight ? 0.85 : 0.75),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: border.withOpacity(0.7)),
               ),
               child: Column(
                 children: [
-                  _infoRow("Profil", profileName.isNotEmpty ? profileName : "Orange VLESS"),
-                  const Divider(height: 12, thickness: 0.5),
-                  _infoRow("Host / SNI", detectedHost.isNotEmpty ? detectedHost : "(Auto-configuré)"),
-                  const Divider(height: 12, thickness: 0.5),
-                  _infoRow("Path", detectedPath.isNotEmpty ? detectedPath : "/"),
-                  if (detectedServer.isNotEmpty) ...[
-                    const Divider(height: 12, thickness: 0.5),
-                    _infoRow("Serveur", detectedServer),
-                  ],
+                  Text(
+                    "VOTRE ID APPAREIL",
+                    style: TextStyle(
+                      color: text3,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.9,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SelectableText(
+                    installationId.isEmpty ? "OR-XXXX-XXXX" : installationId,
+                    style: TextStyle(
+                      color: orangeAccent,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      fontFamily: 'monospace',
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    "Veuillez envoyer votre ID à l'administrateur pour l'activation.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: text2, fontSize: 11.5, height: 1.35),
+                  ),
                 ],
               ),
             ),
             const SizedBox(height: 12),
-            // Bouton principal : Générer / Régénérer le lien Orange chiffré
-            if (!isLocked) ...[
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: exportConfig,
-                  icon: const Icon(Icons.key_rounded, size: 20),
-                  label: const Text(
-                    "Générer / Régénérer le lien Orange (AES)",
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: orangeAccent,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    elevation: 2,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: pasteAndAutoConfigure,
-                    icon: Icon(Icons.paste_rounded, size: 16, color: orangeAccent),
-                    label: Text(
-                      "Remplacer",
-                      style: TextStyle(
-                        color: orangeAccent,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                      ),
+                  child: ElevatedButton.icon(
+                    onPressed: _copyInstallationId,
+                    icon: const Icon(Icons.copy_rounded, size: 17),
+                    label: const Text(
+                      "Copier mon ID",
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
                     ),
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(color: orangeAccent.withOpacity(0.6)),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: orangeAccent,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
                   ),
@@ -3773,27 +4035,73 @@ class _HomeScreenState extends State<HomeScreen>
                 const SizedBox(width: 10),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: cleanConfig,
-                    icon: const Icon(Icons.delete_outline_rounded,
-                        size: 16, color: Color(0xFFEF4444)),
-                    label: const Text(
-                      "Effacer",
+                    onPressed: () => _syncFromVpsPanel(manual: true),
+                    icon: Icon(Icons.sync_rounded, size: 17, color: orangeAccent),
+                    label: Text(
+                      "Actualiser",
                       style: TextStyle(
-                        color: Color(0xFFEF4444),
-                        fontSize: 12.5,
+                        color: orangeAccent,
+                        fontSize: 13,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     style: OutlinedButton.styleFrom(
-                      side: BorderSide(color: red.withOpacity(0.5)),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      side: BorderSide(color: orangeAccent.withOpacity(0.5)),
+                      padding: const EdgeInsets.symmetric(vertical: 13),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
                   ),
                 ),
               ],
+            ),
+          ] else ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: surface.withOpacity(isLight ? 0.65 : 0.75),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: border.withOpacity(0.7)),
+              ),
+              child: Column(
+                children: [
+                  _infoRow("Profil", profileName.isNotEmpty ? profileName : "Orange VPN"),
+                  Divider(height: 16, thickness: 0.6, color: border),
+                  _infoRow("Gestion", "Panel administrateur"),
+                  if (detectedHost.isNotEmpty) ...[
+                    Divider(height: 16, thickness: 0.6, color: border),
+                    _infoRow("Host / SNI", detectedHost),
+                  ],
+                  if (detectedServer.isNotEmpty) ...[
+                    Divider(height: 16, thickness: 0.6, color: border),
+                    _infoRow("Serveur", detectedServer),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => _syncFromVpsPanel(manual: true),
+                icon: Icon(Icons.sync_rounded, size: 17, color: orangeAccent),
+                label: Text(
+                  "Synchroniser avec l'administrateur",
+                  style: TextStyle(
+                    color: orangeAccent,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(color: orangeAccent.withOpacity(0.45)),
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
             ),
           ],
         ],
@@ -3809,7 +4117,7 @@ class _HomeScreenState extends State<HomeScreen>
           label,
           style: TextStyle(fontSize: 11.5, color: text3, fontWeight: FontWeight.w600),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 10),
         Expanded(
           child: Text(
             value,
@@ -3827,32 +4135,32 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// Footer : Signature uniquement (Contact DEV + WhatsApp sont dans le message de bienvenue)
+  /// Footer minimaliste avec logo rond
   Widget _buildFooter() {
     return Column(
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const OrangeShield(size: 14),
-            const SizedBox(width: 6),
+            const OrangeShield(size: 18),
+            const SizedBox(width: 7),
             Text(
-              "powered :@kcorp-tech",
+              "powered by @kcorp-tech",
               style: TextStyle(
                 color: orangeAccent,
                 fontSize: 11.5,
                 fontWeight: FontWeight.w800,
-                letterSpacing: 0.5,
+                letterSpacing: 0.3,
               ),
             ),
           ],
         ),
         const SizedBox(height: 4),
         Text(
-          "Orange VPN  •  Xray Core v1.2.0",
+          "Orange VPN v2.3.8  •  Xray Core",
           style: TextStyle(
             color: text3,
-            fontSize: 10,
+            fontSize: 10.5,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -3890,12 +4198,13 @@ class _SettingsPageState extends State<SettingsPage> {
 
   bool get isLight => localThemeMode == 1;
 
-  Color get bg => isLight ? const Color(0xFFF7F8FA) : const Color(0xFF0C0C0E);
-  Color get card => isLight ? Colors.white : const Color(0xFF16161D);
-  Color get text => isLight ? const Color(0xFF111111) : Colors.white;
-  Color get text2 => isLight ? const Color(0xFF555562) : const Color(0xFFA1A1AA);
+  Color get bg => isLight ? const Color(0xFFF4F6F9) : const Color(0xFF0B0D12);
+  Color get card => isLight ? Colors.white : const Color(0xFF13161F);
+  Color get surface => isLight ? const Color(0xFFEEF1F6) : const Color(0xFF1A1E29);
+  Color get text => isLight ? const Color(0xFF0F172A) : Colors.white;
+  Color get text2 => isLight ? const Color(0xFF475569) : const Color(0xFFA1A1AA);
   Color get border =>
-      isLight ? const Color(0xFFE2E4E9) : const Color(0xFF282836);
+      isLight ? const Color(0xFFE2E8F0) : const Color(0xFF242938);
   Color get orangeAccent => const Color(0xFFFF7900);
 
   @override
@@ -3935,9 +4244,13 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(color: border),
+        ),
         title: Text("Réinitialiser l'application ?",
-            style: TextStyle(color: text, fontWeight: FontWeight.w700)),
+            style: TextStyle(color: text, fontWeight: FontWeight.w800, fontSize: 18)),
         content: Text(
           "Cette action va supprimer :\n"
           "• La configuration VPN actuelle\n"
@@ -3945,41 +4258,41 @@ class _SettingsPageState extends State<SettingsPage> {
           "• Les quotas consommés (usage)\n"
           "• Les préférences (thème, apps bloquées…)\n\n"
           "L'identifiant appareil (OR-XXXX-XXXX) sera conservé.",
-          style: TextStyle(color: text2, height: 1.4),
+          style: TextStyle(color: text2, height: 1.45, fontSize: 13),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text("Annuler", style: TextStyle(color: text2)),
+            child: Text("Annuler", style: TextStyle(color: text2, fontWeight: FontWeight.w600)),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFEF4444),
               foregroundColor: Colors.white,
+              elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
               ),
             ),
-            child: const Text("Tout réinitialiser"),
+            child: const Text("Tout réinitialiser", style: TextStyle(fontWeight: FontWeight.w700)),
           ),
         ],
       ),
     );
     if (ok == true) {
-      // Arrêter le VPN s'il est actif
       try {
         await widget.v2ray.stopV2Ray();
       } catch (_) {}
 
       final p = await SharedPreferences.getInstance();
       final keepId = p.getString('installationId');
-      await p.clear(); // Efface aussi les clés orange_usage_*
+      await p.clear();
       if (keepId != null) {
         await p.setString('installationId', keepId);
       }
       if (mounted) {
-        Navigator.pop(context); // Retour à l'écran d'accueil
+        Navigator.pop(context);
       }
     }
   }
@@ -3992,29 +4305,40 @@ class _SettingsPageState extends State<SettingsPage> {
         title: Text(
           "Paramètres",
           style: TextStyle(
-            fontSize: 18,
+            fontSize: 18.5,
             fontWeight: FontWeight.w800,
             color: text,
+            letterSpacing: -0.3,
           ),
         ),
         backgroundColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
         iconTheme: IconThemeData(color: text),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
         children: [
-          // Identifiant Appareil
-          _sectionTitle("Identifiant Appareil Orange"),
+          _sectionTitle("IDENTIFIANT APPAREIL"),
           const SizedBox(height: 8),
           Container(
             decoration: BoxDecoration(
               color: card,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(20),
               border: Border.all(color: border),
+              boxShadow: isLight
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.03),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : null,
             ),
             child: ListTile(
-              leading: const OrangeShield(size: 28),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              leading: const OrangeShield(size: 36, isGlowing: true),
               title: Text(
                 widget.installationId.isEmpty
                     ? "Chargement..."
@@ -4028,8 +4352,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
               subtitle: Text(
-                "ID unique de cet appareil pour liens protégés",
-                style: TextStyle(fontSize: 11, color: text2),
+                "ID à envoyer à l'administrateur pour activation",
+                style: TextStyle(fontSize: 11.5, color: text2),
               ),
               trailing: IconButton(
                 icon: Icon(Icons.copy_rounded, color: orangeAccent, size: 20),
@@ -4037,53 +4361,89 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 22),
 
-          // Apparence (thème blanc uniquement – forcé)
-          _sectionTitle("Apparence"),
+          _sectionTitle("APPARENCE"),
           const SizedBox(height: 8),
           Container(
             decoration: BoxDecoration(
               color: card,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(20),
               border: Border.all(color: border),
+              boxShadow: isLight
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.03),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : null,
             ),
-            child: ListTile(
-              leading: Icon(Icons.wb_sunny_rounded, color: orangeAccent),
-              title: Text(
-                "Thème Blanc & Orange",
-                style: TextStyle(
-                  fontSize: 14,
-                  color: text,
-                  fontWeight: FontWeight.w600,
+            child: Column(
+              children: [
+                _themeTile(
+                  0,
+                  Icons.dark_mode_rounded,
+                  "Thème Noir",
+                  "Noir obsidienne profond & Orange signature",
                 ),
-              ),
-              subtitle: Text(
-                "Thème unique de l'application (clair & lumineux)",
-                style: TextStyle(fontSize: 11, color: text2),
-              ),
-              trailing: Icon(Icons.check_circle_rounded, color: orangeAccent, size: 22),
+                Divider(height: 1, indent: 16, endIndent: 16, color: border),
+                _themeTile(
+                  1,
+                  Icons.wb_sunny_rounded,
+                  "Thème Clair",
+                  "Blanc albâtre & Orange signature",
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 22),
 
-          // Split Tunneling
-          _sectionTitle("Split Tunneling (Exclure des applications)"),
+          _sectionTitle("SPLIT TUNNELING"),
           const SizedBox(height: 8),
           Container(
-            height: 240,
+            height: 230,
             decoration: BoxDecoration(
               color: card,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(20),
               border: Border.all(color: border),
+              boxShadow: isLight
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.03),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : null,
             ),
             child: loadingApps
                 ? Center(child: CircularProgressIndicator(color: orangeAccent))
                 : apps.isEmpty
                     ? Center(
-                        child: Text(
-                          "Toutes les applications passent par Orange VPN",
-                          style: TextStyle(color: text2, fontSize: 12),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 46,
+                                height: 46,
+                                decoration: BoxDecoration(
+                                  color: surface,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(Icons.apps_rounded, color: text2, size: 22),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                "Toutes les applications passent par Orange VPN",
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: text2, fontSize: 12.5, height: 1.4),
+                              ),
+                            ],
+                          ),
                         ),
                       )
                     : ListView.builder(
@@ -4094,11 +4454,11 @@ class _SettingsPageState extends State<SettingsPage> {
                           return CheckboxListTile(
                             title: Text(
                               app.name ?? "Application",
-                              style: TextStyle(fontSize: 13, color: text),
+                              style: TextStyle(fontSize: 13, color: text, fontWeight: FontWeight.w600),
                             ),
                             subtitle: Text(
                               app.packageName ?? "",
-                              style: TextStyle(fontSize: 10, color: text2),
+                              style: TextStyle(fontSize: 10.5, color: text2),
                             ),
                             value: blocked,
                             activeColor: orangeAccent,
@@ -4108,27 +4468,26 @@ class _SettingsPageState extends State<SettingsPage> {
                         },
                       ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 22),
 
-          // Maintenance
-          _sectionTitle("Maintenance", color: const Color(0xFFEF4444)),
+          _sectionTitle("MAINTENANCE", color: const Color(0xFFEF4444)),
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
-            child: ElevatedButton.icon(
+            child: OutlinedButton.icon(
               onPressed: _clearAll,
-              icon: const Icon(Icons.restart_alt_rounded, size: 22),
+              icon: const Icon(Icons.restart_alt_rounded, size: 20),
               label: const Text(
                 "Réinitialiser l'application",
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
               ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFEF4444).withOpacity(0.12),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: const Color(0xFFEF4444).withOpacity(0.06),
                 foregroundColor: const Color(0xFFEF4444),
-                side: const BorderSide(color: Color(0xFFEF4444), width: 1.2),
+                side: BorderSide(color: const Color(0xFFEF4444).withOpacity(0.45), width: 1.1),
                 padding: const EdgeInsets.symmetric(vertical: 15),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(16),
                 ),
               ),
             ),
@@ -4136,26 +4495,25 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 8),
           Text(
             "Supprime la configuration, les quotas consommés, le trafic et les préférences. L'ID appareil est conservé.",
-            style: TextStyle(fontSize: 11, color: text2, height: 1.3),
+            style: TextStyle(fontSize: 11.5, color: text2, height: 1.4),
           ),
           const SizedBox(height: 32),
 
-          // Branding & Signature
           Center(
             child: Column(
               children: [
-                const OrangeShield(size: 24),
-                const SizedBox(height: 6),
+                const OrangeShield(size: 38, isGlowing: true),
+                const SizedBox(height: 10),
                 Text(
-                  "Orange VPN Pro v1.2.0",
-                  style: TextStyle(color: text, fontWeight: FontWeight.w700, fontSize: 13),
+                  "Orange VPN v2.3.8",
+                  style: TextStyle(color: text, fontWeight: FontWeight.w800, fontSize: 13.5),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
-                  "powered :@kcorp-tech",
+                  "powered by @kcorp-tech",
                   style: TextStyle(
                     color: orangeAccent,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     fontSize: 11.5,
                   ),
                 ),
@@ -4168,13 +4526,16 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _sectionTitle(String t, {Color? color}) {
-    return Text(
-      t,
-      style: TextStyle(
-        color: color ?? orangeAccent,
-        fontWeight: FontWeight.w800,
-        fontSize: 12,
-        letterSpacing: 0.5,
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        t,
+        style: TextStyle(
+          color: color ?? orangeAccent,
+          fontWeight: FontWeight.w800,
+          fontSize: 10.5,
+          letterSpacing: 1.0,
+        ),
       ),
     );
   }
@@ -4201,16 +4562,22 @@ class LogsScreen extends StatelessWidget {
   final List<String> logs;
   final VoidCallback onClear;
   final bool isLight;
+  final bool embedded;
+  final VoidCallback? onBack;
 
   const LogsScreen({
     super.key,
     required this.logs,
     required this.onClear,
     this.isLight = false,
+    this.embedded = false,
+    this.onBack,
   });
 
-  Color get bg => isLight ? const Color(0xFFF7F8FA) : const Color(0xFF0C0C0E);
-  Color get text => isLight ? const Color(0xFF111111) : Colors.white;
+  Color get bg => isLight ? const Color(0xFFF4F6F9) : const Color(0xFF0B0D12);
+  Color get text => isLight ? const Color(0xFF0F172A) : Colors.white;
+  Color get text2 => isLight ? const Color(0xFF475569) : const Color(0xFFA1A1AA);
+  Color get border => isLight ? const Color(0xFFE2E8F0) : const Color(0xFF242938);
 
   Color _color(String log) {
     if (log.contains("succès") ||
@@ -4218,20 +4585,21 @@ class LogsScreen extends StatelessWidget {
         log.contains("appliquée") ||
         log.contains("validé") ||
         log.contains("chargé")) {
-      return const Color(0xFF10B981);
+      return const Color(0xFF34D399);
     }
     if (log.contains("Erreur") ||
         log.contains("Échec") ||
         log.contains("invalide") ||
-        log.contains("refusée")) {
-      return const Color(0xFFEF4444);
+        log.contains("refusée") ||
+        log.contains("non activé")) {
+      return const Color(0xFFF87171);
     }
     if (log.contains("CONNEXION") ||
         log.contains("Orange") ||
         log.contains("VLESS")) {
-      return const Color(0xFFFF7900);
+      return const Color(0xFFFF9A3C);
     }
-    return isLight ? const Color(0xFF555562) : Colors.white54;
+    return const Color(0xFFCBD5E1);
   }
 
   @override
@@ -4239,66 +4607,157 @@ class LogsScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: bg,
       appBar: AppBar(
+        automaticallyImplyLeading: !embedded,
+        leading: embedded && onBack != null
+            ? IconButton(
+                icon: Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: text),
+                tooltip: "Retour",
+                onPressed: onBack,
+              )
+            : null,
         title: Text(
           "Logs Orange VPN",
           style: TextStyle(
             color: text,
             fontSize: 17,
             fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
           ),
         ),
         backgroundColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
         iconTheme: IconThemeData(color: text),
         actions: [
-          if (logs.isNotEmpty)
+          if (logs.isNotEmpty) ...[
+            IconButton(
+              tooltip: "Copier les logs",
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: logs.join('\n')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text("Logs copiés dans le presse-papier")),
+                );
+              },
+              icon: Icon(Icons.copy_rounded, size: 18, color: text2),
+            ),
             TextButton(
               onPressed: () {
                 onClear();
-                Navigator.pop(context);
+                if (!embedded) Navigator.pop(context);
               },
               child: const Text(
-                "EFFACER",
+                "Effacer",
                 style: TextStyle(
                   color: Color(0xFFEF4444),
-                  fontSize: 12,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ),
+          ],
         ],
       ),
-      body: logs.isEmpty
-          ? Center(
-              child: Text(
-                "Aucun événement enregistré",
-                style: TextStyle(
-                  color: isLight ? const Color(0xFF888896) : Colors.white24,
-                  fontSize: 13,
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+        child: logs.isEmpty
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: isLight ? Colors.white : const Color(0xFF13161F),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: border),
+                      ),
+                      child: Icon(Icons.terminal_rounded, color: text2, size: 24),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      "Aucun événement enregistré",
+                      style: TextStyle(
+                        color: text,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      "Les connexions et alertes apparaîtront ici.",
+                      style: TextStyle(color: text2, fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              )
+            : Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0B0D12),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0xFF242938)),
+                ),
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: const BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(color: Color(0xFF1E2433), width: 1),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const OrangeShield(size: 16),
+                          const SizedBox(width: 8),
+                          const Text(
+                            "JOURNAL XRAY",
+                            style: TextStyle(
+                              color: Color(0xFF94A3B8),
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.0,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            "${logs.length} entrée${logs.length > 1 ? 's' : ''}",
+                            style: const TextStyle(
+                              color: Color(0xFF64748B),
+                              fontSize: 9.5,
+                              fontFamily: 'monospace',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView.separated(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        itemCount: logs.length,
+                        separatorBuilder: (_, __) => const Divider(
+                          height: 1,
+                          color: Color(0xFF181D29),
+                        ),
+                        itemBuilder: (_, i) => Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          child: Text(
+                            logs[i],
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              height: 1.35,
+                              fontFamily: 'monospace',
+                              color: _color(logs[i]),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: logs.length,
-              separatorBuilder: (_, __) => Divider(
-                height: 1,
-                color: isLight
-                    ? const Color(0xFFE2E4E9)
-                    : Colors.white.withOpacity(0.04),
-              ),
-              itemBuilder: (_, i) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  logs[i],
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontFamily: 'monospace',
-                    color: _color(logs[i]),
-                  ),
-                ),
-              ),
-            ),
+      ),
     );
   }
 }
@@ -4334,11 +4793,13 @@ class _ExportPageState extends State<ExportPage> {
   String? generatedLink;
 
   bool get isLight => widget.isLight;
-  Color get bg => isLight ? const Color(0xFFF7F8FA) : const Color(0xFF0C0C0E);
-  Color get card => isLight ? Colors.white : const Color(0xFF16161D);
-  Color get text => isLight ? const Color(0xFF111111) : Colors.white;
-  Color get text2 => isLight ? const Color(0xFF555562) : const Color(0xFFA1A1AA);
-  Color get text3 => isLight ? const Color(0xFF888896) : const Color(0xFF71717A);
+  Color get bg => isLight ? const Color(0xFFF4F6F9) : const Color(0xFF0B0D12);
+  Color get card => isLight ? Colors.white : const Color(0xFF13161F);
+  Color get surface => isLight ? const Color(0xFFEEF1F6) : const Color(0xFF1A1E29);
+  Color get border => isLight ? const Color(0xFFE2E8F0) : const Color(0xFF242938);
+  Color get text => isLight ? const Color(0xFF0F172A) : Colors.white;
+  Color get text2 => isLight ? const Color(0xFF475569) : const Color(0xFFA1A1AA);
+  Color get text3 => isLight ? const Color(0xFF94A3B8) : const Color(0xFF71717A);
   Color get orangeAccent => const Color(0xFFFF7900);
 
   void generateOrangeLink() {
@@ -4477,64 +4938,80 @@ class _ExportPageState extends State<ExportPage> {
       appBar: AppBar(
         title: Row(
           children: [
-            const OrangeShield(size: 26),
+            const OrangeShield(size: 28),
             const SizedBox(width: 10),
-            Text(
-              "Générateur de lien Orange (AES)",
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: text,
+            Expanded(
+              child: Text(
+                "Générateur AES-256",
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 17.5,
+                  fontWeight: FontWeight.w800,
+                  color: text,
+                  letterSpacing: -0.3,
+                ),
               ),
             ),
           ],
         ),
         backgroundColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
         iconTheme: IconThemeData(color: text),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              "Nom du profil Orange",
+              "NOM DU PROFIL",
               style: TextStyle(
-                fontWeight: FontWeight.w700,
-                color: text2,
-                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: orangeAccent,
+                fontSize: 10.5,
+                letterSpacing: 1.0,
               ),
             ),
             const SizedBox(height: 8),
             TextField(
               controller: nameCtrl,
-              style: TextStyle(color: text),
+              style: TextStyle(color: text, fontWeight: FontWeight.w600),
               decoration: InputDecoration(
                 hintText: "Ex: Orange Cameroun VIP 1",
-                hintStyle: TextStyle(color: text3),
+                hintStyle: TextStyle(color: text3, fontWeight: FontWeight.w400),
                 filled: true,
                 fillColor: card,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide(color: border),
                 ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide(color: border),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide(color: orangeAccent, width: 1.5),
+                ),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
 
             Text(
-              "ID de l'appareil du / des client(s)",
+              "ID APPAREIL CLIENT(S)",
               style: TextStyle(
-                fontWeight: FontWeight.w700,
-                color: text2,
-                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: orangeAccent,
+                fontSize: 10.5,
+                letterSpacing: 1.0,
               ),
             ),
             const SizedBox(height: 4),
             Text(
-              "Collez l'ID affiché dans l'application Orange VPN du client (ex: OR-XXXX-XXXX). Le lien régénéré ne fonctionnera que sur ces téléphones.",
-              style: TextStyle(color: text3, fontSize: 11),
+              "Le lien chiffré ne fonctionnera que sur les appareils listés (ex: OR-XXXX-XXXX).",
+              style: TextStyle(color: text2, fontSize: 11.5, height: 1.35),
             ),
             const SizedBox(height: 8),
             TextField(
@@ -4544,7 +5021,7 @@ class _ExportPageState extends State<ExportPage> {
                 color: text,
                 fontFamily: 'monospace',
                 fontWeight: FontWeight.w700,
-                letterSpacing: 1.0,
+                letterSpacing: 0.8,
                 fontSize: 13,
               ),
               textCapitalization: TextCapitalization.characters,
@@ -4563,100 +5040,117 @@ class _ExportPageState extends State<ExportPage> {
                 filled: true,
                 fillColor: card,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide(color: border),
                 ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: orangeAccent.withOpacity(0.35)),
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide(color: border),
                 ),
                 focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(16),
                   borderSide: BorderSide(color: orangeAccent, width: 1.5),
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
 
             Container(
               decoration: BoxDecoration(
                 color: card,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: SwitchListTile(
-                title: Text(
-                  "Sécuriser la configuration",
-                  style: TextStyle(fontSize: 14, color: text, fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  "Chiffrement AES-256 anti-copie (lien orange://...)",
-                  style: TextStyle(fontSize: 11, color: text2),
-                ),
-                value: lockConfig,
-                activeColor: orangeAccent,
-                onChanged: (v) => setState(() => lockConfig = v),
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            Container(
-              decoration: BoxDecoration(
-                color: card,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: border),
+                boxShadow: isLight
+                    ? [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.03),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ]
+                    : null,
               ),
               child: Column(
                 children: [
                   SwitchListTile(
                     title: Text(
+                      "Sécuriser la configuration",
+                      style: TextStyle(fontSize: 14, color: text, fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      "Chiffrement AES-256 anti-copie",
+                      style: TextStyle(fontSize: 11.5, color: text2),
+                    ),
+                    value: lockConfig,
+                    activeColor: orangeAccent,
+                    onChanged: (v) => setState(() => lockConfig = v),
+                  ),
+                  Divider(height: 1, indent: 16, endIndent: 16, color: border),
+                  SwitchListTile(
+                    title: Text(
                       "Date d'expiration",
-                      style: TextStyle(fontSize: 14, color: text, fontWeight: FontWeight.w600),
+                      style: TextStyle(fontSize: 14, color: text, fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      expireDate == null || !hasExpire
+                          ? "Désactiver après une date précise"
+                          : "Expire le ${expireDate!.day.toString().padLeft(2, '0')}/${expireDate!.month.toString().padLeft(2, '0')}/${expireDate!.year}",
+                      style: TextStyle(fontSize: 11.5, color: text2),
                     ),
                     value: hasExpire,
                     activeColor: orangeAccent,
                     onChanged: (v) => setState(() => hasExpire = v),
                   ),
                   if (hasExpire)
-                    ListTile(
-                      title: Text(
-                        expireDate == null
-                            ? "Sélectionner la date d'expiration"
-                            : "Expire le : ${expireDate!.day}/${expireDate!.month}/${expireDate!.year}",
-                        style: TextStyle(fontSize: 13, color: text),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: DateTime.now().add(const Duration(days: 30)),
+                            firstDate: DateTime.now(),
+                            lastDate: DateTime(2035),
+                          );
+                          if (picked != null) {
+                            setState(() => expireDate = picked);
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: surface,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: border),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.calendar_month_rounded, color: orangeAccent, size: 19),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  expireDate == null
+                                      ? "Choisir une date d'expiration"
+                                      : "${expireDate!.day.toString().padLeft(2, '0')}/${expireDate!.month.toString().padLeft(2, '0')}/${expireDate!.year}",
+                                  style: TextStyle(fontSize: 13, color: text, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              Icon(Icons.chevron_right_rounded, color: text3, size: 19),
+                            ],
+                          ),
+                        ),
                       ),
-                      trailing: Icon(Icons.calendar_month_rounded, color: orangeAccent),
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: DateTime.now().add(const Duration(days: 30)),
-                          firstDate: DateTime.now(),
-                          lastDate: DateTime(2035),
-                        );
-                        if (picked != null) {
-                          setState(() => expireDate = picked);
-                        }
-                      },
                     ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // ===== QUOTA DE DONNÉES =====
-            Container(
-              decoration: BoxDecoration(
-                color: card,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Column(
-                children: [
+                  Divider(height: 1, indent: 16, endIndent: 16, color: border),
                   SwitchListTile(
                     title: Text(
-                      "Limiter le volume de données",
-                      style: TextStyle(fontSize: 14, color: text, fontWeight: FontWeight.w600),
+                      "Quota de données",
+                      style: TextStyle(fontSize: 14, color: text, fontWeight: FontWeight.w700),
                     ),
                     subtitle: Text(
-                      "L'utilisateur ne pourra plus se connecter une fois le quota atteint",
-                      style: TextStyle(fontSize: 11, color: text2),
+                      "Bloque la connexion une fois la limite atteinte",
+                      style: TextStyle(fontSize: 11.5, color: text2),
                     ),
                     value: hasQuota,
                     activeColor: orangeAccent,
@@ -4671,15 +5165,23 @@ class _ExportPageState extends State<ExportPage> {
                             child: TextField(
                               controller: quotaAmountCtrl,
                               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              style: TextStyle(color: text, fontWeight: FontWeight.w700),
+                              style: TextStyle(color: text, fontWeight: FontWeight.w800, fontFamily: 'monospace'),
                               decoration: InputDecoration(
                                 hintText: "Ex: 5",
                                 hintStyle: TextStyle(color: text3),
                                 filled: true,
-                                fillColor: isLight ? const Color(0xFFEFF1F5) : const Color(0xFF20202A),
+                                fillColor: surface,
                                 border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: BorderSide.none,
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(color: border),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(color: border),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(color: orangeAccent, width: 1.5),
                                 ),
                                 contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                               ),
@@ -4687,28 +5189,35 @@ class _ExportPageState extends State<ExportPage> {
                           ),
                           const SizedBox(width: 10),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            padding: const EdgeInsets.all(4),
                             decoration: BoxDecoration(
-                              color: isLight ? const Color(0xFFEFF1F5) : const Color(0xFF20202A),
-                              borderRadius: BorderRadius.circular(10),
+                              color: surface,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: border),
                             ),
-                            child: DropdownButtonHideUnderline(
-                              child: DropdownButton<String>(
-                                value: quotaUnit,
-                                dropdownColor: card,
-                                style: TextStyle(
-                                  color: orangeAccent,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 14,
-                                ),
-                                items: const [
-                                  DropdownMenuItem(value: "MB", child: Text("MB")),
-                                  DropdownMenuItem(value: "GB", child: Text("GB")),
-                                ],
-                                onChanged: (v) {
-                                  if (v != null) setState(() => quotaUnit = v);
-                                },
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: ["MB", "GB"].map((u) {
+                                final selected = quotaUnit == u;
+                                return GestureDetector(
+                                  onTap: () => setState(() => quotaUnit = u),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: selected ? orangeAccent : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      u,
+                                      style: TextStyle(
+                                        color: selected ? Colors.white : text2,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
                             ),
                           ),
                         ],
@@ -4717,71 +5226,106 @@ class _ExportPageState extends State<ExportPage> {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 22),
 
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
                 onPressed: generateOrangeLink,
-                icon: const Icon(Icons.key_rounded, size: 20),
+                icon: const Icon(Icons.key_rounded, size: 19),
                 label: const Text(
-                  "Générer / Régénérer le lien Orange & Copier",
-                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+                  "Générer & Copier le lien AES",
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: orangeAccent,
                   foregroundColor: Colors.white,
+                  elevation: 0,
                   padding: const EdgeInsets.symmetric(vertical: 15),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                 ),
               ),
             ),
 
             if (generatedLink != null) ...[
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
               Container(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: card,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: orangeAccent.withOpacity(0.3)),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0xFF10B981).withOpacity(0.45)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      "LIEN ORANGE GÉNÉRÉ (Copié dans le presse-papier) :",
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: orangeAccent,
-                        letterSpacing: 0.5,
-                      ),
+                    Row(
+                      children: [
+                        const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 16),
+                        const SizedBox(width: 6),
+                        const Expanded(
+                          child: Text(
+                            "LIEN CHIFFRÉ PRÊT & COPIÉ",
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF10B981),
+                              letterSpacing: 0.7,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(Icons.copy_rounded, size: 18, color: orangeAccent),
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: generatedLink!));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text("Lien Orange copié")),
+                            );
+                          },
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 6),
-                    SelectableText(
-                      generatedLink!,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: text2,
-                        fontFamily: 'monospace',
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: surface,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: SelectableText(
+                        generatedLink!,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: text2,
+                          fontFamily: 'monospace',
+                          height: 1.4,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
             ],
-            const SizedBox(height: 24),
+            const SizedBox(height: 26),
             Center(
-              child: Text(
-                "powered :@kcorp-tech",
-                style: TextStyle(
-                  color: orangeAccent,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 11,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const OrangeShield(size: 16),
+                  const SizedBox(width: 6),
+                  Text(
+                    "powered by @kcorp-tech",
+                    style: TextStyle(
+                      color: orangeAccent,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -4791,13 +5335,14 @@ class _ExportPageState extends State<ExportPage> {
   }
 }
 
-// ========== GRAPHIQUE DE TRAFIC (CustomPainter) ==========
+// ========== GRAPHIQUE DE TRAFIC ULTRA-FIN (CustomPainter) ==========
 class _TrafficGraphPainter extends CustomPainter {
   final List<double> uploadPoints;
   final List<double> downloadPoints;
   final Color upColor;
   final Color downColor;
   final bool isLight;
+  final bool isActive;
 
   _TrafficGraphPainter({
     required this.uploadPoints,
@@ -4805,11 +5350,41 @@ class _TrafficGraphPainter extends CustomPainter {
     required this.upColor,
     required this.downColor,
     this.isLight = false,
+    this.isActive = false,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (uploadPoints.isEmpty && downloadPoints.isEmpty) return;
+    final midY = size.height / 2;
+
+    // Ligne horizontale centrale ultra-fine (repère visuel permanent)
+    final basePaint = Paint()
+      ..color = (isActive ? downColor : upColor).withOpacity(isLight ? 0.18 : 0.22)
+      ..strokeWidth = 1.0;
+    canvas.drawLine(Offset(0, midY), Offset(size.width, midY), basePaint);
+
+    final hasData =
+        uploadPoints.length >= 2 || downloadPoints.length >= 2;
+    if (!hasData) {
+      // Onde de veille très discrète pour un rendu premium même déconnecté
+      final idlePath = Path();
+      for (int i = 0; i <= 80; i++) {
+        final t = i / 80.0;
+        final x = t * size.width;
+        final y = midY + sin(t * pi * 4) * 3.5;
+        if (i == 0) {
+          idlePath.moveTo(x, y);
+        } else {
+          idlePath.lineTo(x, y);
+        }
+      }
+      final idlePaint = Paint()
+        ..color = upColor.withOpacity(0.28)
+        ..strokeWidth = 1.1
+        ..style = PaintingStyle.stroke;
+      canvas.drawPath(idlePath, idlePaint);
+      return;
+    }
 
     final maxVal = [
       ...uploadPoints,
@@ -4817,48 +5392,144 @@ class _TrafficGraphPainter extends CustomPainter {
       0.01,
     ].reduce((a, b) => a > b ? a : b);
 
-    void drawLine(List<double> points, Color color) {
+    void drawWave(List<double> points, Color color, {bool mirrorDown = false}) {
       if (points.length < 2) return;
-      final paint = Paint()
-        ..color = color.withOpacity(0.85)
-        ..strokeWidth = 1.8
+      final stepX = size.width / (points.length - 1).clamp(1, 9999);
+      final linePath = Path();
+      final fillPath = Path();
+
+      final offsets = <Offset>[];
+      for (int i = 0; i < points.length; i++) {
+        final x = i * stepX;
+        final amp = (points[i] / maxVal) * (size.height * 0.42);
+        final y = mirrorDown ? (midY + amp) : (midY - amp);
+        offsets.add(Offset(x, y));
+      }
+
+      linePath.moveTo(offsets.first.dx, offsets.first.dy);
+      fillPath.moveTo(offsets.first.dx, midY);
+      fillPath.lineTo(offsets.first.dx, offsets.first.dy);
+
+      for (int i = 0; i < offsets.length - 1; i++) {
+        final p0 = offsets[i];
+        final p1 = offsets[i + 1];
+        final cx = (p0.dx + p1.dx) / 2;
+        linePath.cubicTo(cx, p0.dy, cx, p1.dy, p1.dx, p1.dy);
+        fillPath.cubicTo(cx, p0.dy, cx, p1.dy, p1.dx, p1.dy);
+      }
+
+      fillPath.lineTo(offsets.last.dx, midY);
+      fillPath.close();
+
+      final fillPaint = Paint()
+        ..shader = LinearGradient(
+          begin: mirrorDown ? Alignment.bottomCenter : Alignment.topCenter,
+          end: Alignment.center,
+          colors: [
+            color.withOpacity(0.14),
+            color.withOpacity(0.0),
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, size.width, size.height))
+        ..style = PaintingStyle.fill;
+      canvas.drawPath(fillPath, fillPaint);
+
+      final strokePaint = Paint()
+        ..color = color.withOpacity(0.88)
+        ..strokeWidth = 1.35
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round;
-
-      final path = Path();
-      final stepX = size.width / (points.length - 1).clamp(1, 9999);
-      for (int i = 0; i < points.length; i++) {
-        final x = i * stepX;
-        final y = size.height - (points[i] / maxVal) * size.height * 0.92;
-        if (i == 0) {
-          path.moveTo(x, y);
-        } else {
-          path.lineTo(x, y);
-        }
-      }
-      canvas.drawPath(path, paint);
+      canvas.drawPath(linePath, strokePaint);
     }
 
-    // Lignes de fond légères
-    final gridPaint = Paint()
-      ..color = (isLight ? Colors.black : Colors.white).withOpacity(0.06)
-      ..strokeWidth = 1;
-    for (int i = 1; i < 3; i++) {
-      final y = size.height * (i / 3);
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-
-    drawLine(downloadPoints, downColor);
-    drawLine(uploadPoints, upColor);
+    drawWave(downloadPoints, downColor, mirrorDown: false);
+    drawWave(uploadPoints, upColor, mirrorDown: true);
   }
 
   @override
   bool shouldRepaint(covariant _TrafficGraphPainter oldDelegate) {
-    return oldDelegate.uploadPoints.length != uploadPoints.length ||
-        oldDelegate.downloadPoints.length != downloadPoints.length ||
-        oldDelegate.isLight != isLight;
+    return true;
   }
+}
+
+// ========== JAUGE CIRCULAIRE DE CONSOMMATION (CustomPainter) ==========
+class _CircularQuotaPainter extends CustomPainter {
+  final double progress;
+  final Color trackColor;
+  final Color progressColor;
+  final double strokeWidth;
+
+  _CircularQuotaPainter({
+    required this.progress,
+    required this.trackColor,
+    required this.progressColor,
+    this.strokeWidth = 8.5,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (min(size.width, size.height) - strokeWidth) / 2;
+
+    final trackPaint = Paint()
+      ..color = trackColor
+      ..strokeWidth = strokeWidth
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(center, radius, trackPaint);
+
+    final clamped = progress.clamp(0.0, 1.0);
+    if (clamped > 0.001) {
+      final sweepPaint = Paint()
+        ..color = progressColor
+        ..strokeWidth = strokeWidth
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round;
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        -pi / 2,
+        2 * pi * clamped,
+        false,
+        sweepPaint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CircularQuotaPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.progressColor != progressColor ||
+        oldDelegate.trackColor != trackColor;
+  }
+}
+
+// ========== ARC DE ROTATION FIN PENDANT LA CONNEXION ==========
+class _ConnectingArcPainter extends CustomPainter {
+  final Color color;
+
+  _ConnectingArcPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (min(size.width, size.height) / 2) - 2;
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2.0
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      -pi / 2,
+      pi * 0.65,
+      false,
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _ConnectingArcPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 // ========== SERVICE RELAIS PROXY HOTSPOT (NATIF DART, 0 DÉPENDANCE) ==========
@@ -5160,16 +5831,17 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
       appBar: AppBar(
         title: Row(
           children: [
-            const OrangeShield(size: 26),
+            const OrangeShield(size: 28),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                "Partage VPN via Hotspot",
+                "Partage VPN Hotspot",
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 16.5,
+                  fontSize: 17.5,
                   fontWeight: FontWeight.w800,
                   color: text,
+                  letterSpacing: -0.3,
                 ),
               ),
             ),
@@ -5177,83 +5849,110 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
         ),
         backgroundColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
         iconTheme: IconThemeData(color: text),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
         child: ValueListenableBuilder<bool>(
           valueListenable: HotspotProxyService.instance.isRunningNotifier,
           builder: (context, isRunning, _) {
+            final activeColor = isRunning ? green : orangeAccent;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Carte statut principal & bouton d'activation
+                // Carte statut principal avec anneau tactile premium
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(18),
+                  padding: const EdgeInsets.all(22),
                   decoration: BoxDecoration(
                     color: card,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(24),
                     border: Border.all(
-                      color: isRunning ? green.withOpacity(0.5) : border,
+                      color: isRunning ? green.withOpacity(0.45) : border,
                     ),
+                    boxShadow: isLight
+                        ? [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.035),
+                              blurRadius: 16,
+                              offset: const Offset(0, 6),
+                            ),
+                          ]
+                        : null,
                   ),
                   child: Column(
                     children: [
-                      Container(
-                        width: 68,
-                        height: 68,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: (isRunning ? green : orangeAccent)
-                              .withOpacity(0.12),
-                        ),
-                        child: Icon(
-                          Icons.wifi_tethering_rounded,
-                          size: 34,
-                          color: isRunning ? green : orangeAccent,
+                      GestureDetector(
+                        onTap: _toggleHotspotRelay,
+                        child: Container(
+                          width: 96,
+                          height: 96,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: activeColor.withOpacity(0.10),
+                            border: Border.all(
+                              color: activeColor.withOpacity(isRunning ? 0.55 : 0.25),
+                              width: 1.5,
+                            ),
+                            boxShadow: isRunning
+                                ? [
+                                    BoxShadow(
+                                      color: green.withOpacity(0.28),
+                                      blurRadius: 24,
+                                      spreadRadius: 2,
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Icon(
+                            Icons.wifi_tethering_rounded,
+                            size: 42,
+                            color: activeColor,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       Text(
                         isRunning
                             ? "Relais Hotspot Actif"
                             : "Partager la connexion VPN",
                         style: TextStyle(
-                          fontSize: 17,
+                          fontSize: 18,
                           fontWeight: FontWeight.w800,
                           color: text,
+                          letterSpacing: -0.3,
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 5),
                       Text(
                         isRunning
-                            ? "L'autre téléphone peut se connecter via le Wi-Fi Hotspot avec le proxy ci-dessous."
-                            : "Permet à un autre téléphone connecté à votre Point d'accès Wi-Fi d'utiliser Orange VPN.",
+                            ? "Saisissez les paramètres proxy ci-dessous sur l'autre téléphone connecté à votre Wi-Fi."
+                            : "Permet à un second appareil de naviguer via Orange VPN depuis votre point d'accès.",
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12, color: text2, height: 1.4),
+                        style: TextStyle(fontSize: 12.5, color: text2, height: 1.4),
                       ),
                       if (!widget.isVpnConnected) ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 14),
                         Container(
                           width: double.infinity,
-                          padding: const EdgeInsets.all(11),
+                          padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: orangeAccent.withOpacity(0.10),
-                            borderRadius: BorderRadius.circular(12),
+                            color: orangeAccent.withOpacity(0.08),
+                            borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                                color: orangeAccent.withOpacity(0.35)),
+                                color: orangeAccent.withOpacity(0.30)),
                           ),
                           child: Row(
                             children: [
                               Icon(Icons.info_outline_rounded,
                                   color: orangeAccent, size: 18),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 9),
                               Expanded(
                                 child: Text(
-                                  "Connectez d'abord Orange VPN sur l'écran principal pour partager Internet.",
+                                  "Connectez d'abord Orange VPN sur l'écran principal.",
                                   style: TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: 12,
                                     color: text,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -5263,7 +5962,7 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 18),
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(
@@ -5276,11 +5975,11 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                           ),
                           label: Text(
                             isRunning
-                                ? "Arrêter le partage Hotspot"
+                                ? "Arrêter le partage"
                                 : "Activer le partage Hotspot",
                             style: const TextStyle(
                               fontWeight: FontWeight.w800,
-                              fontSize: 14,
+                              fontSize: 14.5,
                             ),
                           ),
                           style: ElevatedButton.styleFrom(
@@ -5288,6 +5987,7 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                                 ? const Color(0xFFEF4444)
                                 : orangeAccent,
                             foregroundColor: Colors.white,
+                            elevation: 0,
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
@@ -5295,70 +5995,57 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                           ),
                         ),
                       ),
+                      const SizedBox(height: 18),
+                      Divider(height: 1, color: border),
                       const SizedBox(height: 14),
                       Row(
                         children: [
                           Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 10),
-                              decoration: BoxDecoration(
-                                color: surface,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: ValueListenableBuilder<int>(
-                                valueListenable: HotspotProxyService
-                                    .instance.activeClientsNotifier,
-                                builder: (_, clients, __) => Column(
-                                  children: [
-                                    Text(
-                                      "$clients",
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w800,
-                                        color: isRunning ? green : text,
-                                      ),
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: HotspotProxyService
+                                  .instance.activeClientsNotifier,
+                              builder: (_, clients, __) => Column(
+                                children: [
+                                  Text(
+                                    "$clients",
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                      fontFamily: 'monospace',
+                                      color: isRunning ? green : text,
                                     ),
-                                    Text(
-                                      "Connexions",
-                                      style: TextStyle(
-                                          fontSize: 10.5, color: text3),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    "Connexions",
+                                    style: TextStyle(fontSize: 11, color: text3, fontWeight: FontWeight.w600),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                          const SizedBox(width: 10),
+                          Container(width: 1, height: 32, color: border),
                           Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 10),
-                              decoration: BoxDecoration(
-                                color: surface,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: ValueListenableBuilder<int>(
-                                valueListenable: HotspotProxyService
-                                    .instance.relayedBytesNotifier,
-                                builder: (_, bytes, __) => Column(
-                                  children: [
-                                    Text(
-                                      _formatBytes(bytes),
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w800,
-                                        fontFamily: 'monospace',
-                                        color: orangeAccent,
-                                      ),
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: HotspotProxyService
+                                  .instance.relayedBytesNotifier,
+                              builder: (_, bytes, __) => Column(
+                                children: [
+                                  Text(
+                                    _formatBytes(bytes),
+                                    style: TextStyle(
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w800,
+                                      fontFamily: 'monospace',
+                                      color: orangeAccent,
                                     ),
-                                    Text(
-                                      "Trafic partagé",
-                                      style: TextStyle(
-                                          fontSize: 10.5, color: text3),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    "Trafic partagé",
+                                    style: TextStyle(fontSize: 11, color: text3, fontWeight: FontWeight.w600),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -5368,25 +6055,36 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                   ),
                 ),
 
-                const SizedBox(height: 18),
+                const SizedBox(height: 22),
 
-                // Paramètres Proxy à saisir sur l'autre téléphone
-                Text(
-                  "PARAMÈTRES PROXY POUR L'AUTRE TÉLÉPHONE",
-                  style: TextStyle(
-                    color: orangeAccent,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.7,
+                Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: Text(
+                    "PARAMÈTRES PROXY",
+                    style: TextStyle(
+                      color: orangeAccent,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.0,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
                 Container(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
                     color: card,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: border),
+                    boxShadow: isLight
+                        ? [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.03),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ]
+                        : null,
                   ),
                   child: Column(
                     children: [
@@ -5398,13 +6096,13 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                               children: [
                                 Text(
                                   "Adresse IP du Hotspot (Hôte)",
-                                  style: TextStyle(fontSize: 11.5, color: text2),
+                                  style: TextStyle(fontSize: 11.5, color: text2, fontWeight: FontWeight.w600),
                                 ),
-                                const SizedBox(height: 3),
+                                const SizedBox(height: 4),
                                 Text(
                                   _detectingIp ? "Détection..." : _hotspotIp,
                                   style: TextStyle(
-                                    fontSize: 17,
+                                    fontSize: 18,
                                     fontWeight: FontWeight.w800,
                                     fontFamily: 'monospace',
                                     color: orangeAccent,
@@ -5426,7 +6124,7 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                           ),
                         ],
                       ),
-                      const Divider(height: 20),
+                      Divider(height: 24, color: border),
                       Row(
                         children: [
                           Expanded(
@@ -5446,11 +6144,19 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                                 filled: true,
                                 fillColor: surface,
                                 border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: BorderSide.none,
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(color: border),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(color: border),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(color: orangeAccent, width: 1.5),
                                 ),
                                 contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 10),
+                                    horizontal: 14, vertical: 12),
                               ),
                             ),
                           ),
@@ -5459,12 +6165,14 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                             decoration: BoxDecoration(
                               color: surface,
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: border),
                             ),
                             child: DropdownButtonHideUnderline(
                               child: DropdownButton<String>(
                                 value: _protocolMode,
                                 dropdownColor: card,
+                                borderRadius: BorderRadius.circular(14),
                                 style: TextStyle(
                                   color: orangeAccent,
                                   fontWeight: FontWeight.w800,
@@ -5472,7 +6180,7 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                                 ),
                                 items: const [
                                   DropdownMenuItem(
-                                      value: 'HTTP', child: Text('HTTP Proxy')),
+                                      value: 'HTTP', child: Text('HTTP')),
                                   DropdownMenuItem(
                                       value: 'SOCKS5', child: Text('SOCKS5')),
                                 ],
@@ -5494,7 +6202,7 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       SizedBox(
                         width: double.infinity,
                         child: OutlinedButton.icon(
@@ -5505,19 +6213,19 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                           icon: Icon(Icons.share_rounded,
                               size: 16, color: orangeAccent),
                           label: Text(
-                            "Copier les infos pour l'autre téléphone",
+                            "Copier la configuration Hotspot",
                             style: TextStyle(
                               color: orangeAccent,
                               fontWeight: FontWeight.w700,
-                              fontSize: 12.5,
+                              fontSize: 13,
                             ),
                           ),
                           style: OutlinedButton.styleFrom(
                             side: BorderSide(
-                                color: orangeAccent.withOpacity(0.55)),
-                            padding: const EdgeInsets.symmetric(vertical: 11),
+                                color: orangeAccent.withOpacity(0.5)),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(14),
                             ),
                           ),
                         ),
@@ -5526,45 +6234,56 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                   ),
                 ),
 
-                const SizedBox(height: 18),
+                const SizedBox(height: 22),
 
-                // Guide étape par étape
-                Text(
-                  "COMMENT CONNECTER L'AUTRE TÉLÉPHONE",
-                  style: TextStyle(
-                    color: orangeAccent,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.7,
+                Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: Text(
+                    "GUIDE DE CONNEXION",
+                    style: TextStyle(
+                      color: orangeAccent,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.0,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
                     color: card,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: border),
+                    boxShadow: isLight
+                        ? [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.03),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ]
+                        : null,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _stepItem(
                         "1",
-                        "Activez le Point d'accès Wi-Fi (Hotspot) sur ce téléphone et connectez le 2e téléphone dessus.",
+                        "Activez le Point d'accès Wi-Fi sur ce téléphone et connectez le 2e appareil.",
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       _stepItem(
                         "2",
-                        "Connectez Orange VPN sur ce téléphone puis activez « Partager Hotspot » ci-dessus.",
+                        "Connectez Orange VPN puis activez « Partage Hotspot » ci-dessus.",
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       _stepItem(
                         "3",
-                        "Sur le 2e téléphone : Paramètres Wi-Fi → Réseau connecté → Modifier → Options avancées → Proxy : Manuel.",
+                        "Sur le 2e téléphone : Wi-Fi → Modifier le réseau → Options avancées → Proxy Manuel.",
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       _stepItem(
                         "4",
                         "Saisissez Hôte = $_hotspotIp et Port = ${_portCtrl.text.trim()}, puis Enregistrer.",
@@ -5572,7 +6291,7 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
               ],
             );
           },
@@ -5586,12 +6305,12 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          width: 22,
-          height: 22,
+          width: 24,
+          height: 24,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: orangeAccent.withOpacity(0.14),
-            borderRadius: BorderRadius.circular(7),
+            shape: BoxShape.circle,
+            color: orangeAccent.withOpacity(0.12),
           ),
           child: Text(
             num,
@@ -5602,11 +6321,11 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
             ),
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 12),
         Expanded(
           child: Text(
             textContent,
-            style: TextStyle(fontSize: 12.5, color: text2, height: 1.4),
+            style: TextStyle(fontSize: 12.5, color: text2, height: 1.45),
           ),
         ),
       ],

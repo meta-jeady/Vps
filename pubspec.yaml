@@ -33,8 +33,7 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/character_off.png
-    - assets/character_on.png
+    - assets/logo_round.png
     - assets/logo.png
 
 flutter_launcher_icons:
