@@ -203,9 +203,17 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       }
 
       try {
-        const adminDoc = await getDoc(doc(db, 'admins', user.uid));
+        const timeoutPromise = new Promise<null>((resolve) =>
+          setTimeout(() => resolve(null), 6000)
+        );
+        const adminDoc = await Promise.race([
+          getDoc(doc(db, 'admins', user.uid)),
+          timeoutPromise,
+        ]);
         if (active) {
-          setIsAdminVerified(user.emailVerified && adminDoc.exists());
+          setIsAdminVerified(
+            Boolean(adminDoc && user.emailVerified && adminDoc.exists())
+          );
           setCheckingAdmin(false);
         }
       } catch {

@@ -39,13 +39,13 @@ export class ErrorBoundary extends React.Component<
       }
 
       return (
-        <div className="min-h-screen bg-[#0B0D12] text-slate-100 flex items-center justify-center p-6">
-          <div className="max-w-md w-full rounded-3xl bg-[#13161F] border border-red-500/30 p-6 space-y-4 text-center shadow-2xl">
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-red-500/15 text-red-400 flex items-center justify-center">
+        <div className="min-h-screen bg-[#F4F7FB] dark:bg-[#091A38] text-slate-900 dark:text-slate-100 flex items-center justify-center p-6">
+          <div className="max-w-md w-full rounded-3xl bg-white dark:bg-[#0F254E] border border-red-500/30 p-6 space-y-4 text-center shadow-xl">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-red-500/15 text-red-500 flex items-center justify-center">
               <AlertTriangle size={24} />
             </div>
-            <h2 className="text-lg font-bold text-white">Interruption détectée</h2>
-            <p className="text-xs text-slate-300 leading-relaxed break-words bg-[#0B0D12] p-3 rounded-xl border border-slate-800 font-mono">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">Interruption détectée</h2>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed break-words bg-slate-50 dark:bg-[#091A38] p-3 rounded-xl border border-slate-200 dark:border-slate-700 font-mono">
               {readable}
             </p>
             <button

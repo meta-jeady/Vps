@@ -627,10 +627,26 @@ const CircularQuotaRing: React.FC<{
   );
 };
 
+const safeStorageGet = (key: string): string | null => {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const safeStorageSet = (key: string, value: string): void => {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore restricted/quota storage environments so UI never crashes
+  }
+};
+
 export default function App() {
   // Theme State: ONLY Thème Blanc ('white') and Thème Bleu ('blue')
   const [themeMode, setThemeMode] = useState<'white' | 'blue'>(() => {
-    const saved = localStorage.getItem('orange_theme_mode');
+    const saved = safeStorageGet('orange_theme_mode');
     return saved === 'blue' ? 'blue' : 'white';
   });
   const isBlue = themeMode === 'blue';
@@ -638,7 +654,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isBlue);
     document.documentElement.classList.toggle('theme-blue', isBlue);
-    localStorage.setItem('orange_theme_mode', themeMode);
+    safeStorageSet('orange_theme_mode', themeMode);
   }, [themeMode, isBlue]);
 
   // Active Navigation Tab (Default to the redesigned Premium Client VPN interface)
@@ -658,15 +674,16 @@ export default function App() {
 
   // Subscription & Expiration
   const [expiryDate, setExpiryDate] = useState<string>(() => {
-    const saved = localStorage.getItem('orange_expiry_date');
-    if (saved) return saved;
+    const saved = safeStorageGet('orange_expiry_date');
+    if (saved && !Number.isNaN(new Date(saved).getTime())) return saved;
     const d = new Date();
     d.setDate(d.getDate() + 30);
     return d.toISOString().split('T')[0];
   });
   const [totalQuotaGb, setTotalQuotaGb] = useState<number>(() => {
-    const saved = localStorage.getItem('orange_total_quota_gb');
-    return saved ? parseFloat(saved) : 5.0;
+    const saved = safeStorageGet('orange_total_quota_gb');
+    const parsed = saved ? parseFloat(saved) : NaN;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 5.0;
   });
 
   // VPN State
@@ -685,13 +702,15 @@ export default function App() {
   const [uploadSeries, setUploadSeries] = useState<number[]>(Array(32).fill(0));
   const [downloadSeries, setDownloadSeries] = useState<number[]>(Array(32).fill(0));
   const [totalTrafficBytes, setTotalTrafficBytes] = useState<number>(() => {
-    const saved = localStorage.getItem('orange_traffic_bytes');
-    return saved ? parseInt(saved, 10) : 45 * 1024 * 1024;
+    const saved = safeStorageGet('orange_traffic_bytes');
+    const parsed = saved ? parseInt(saved, 10) : NaN;
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 45 * 1024 * 1024;
   });
 
   const [lastMilestone200Mb, setLastMilestone200Mb] = useState<number>(() => {
-    const saved = localStorage.getItem('orange_last_milestone_200mb');
-    return saved ? parseInt(saved, 10) : 0;
+    const saved = safeStorageGet('orange_last_milestone_200mb');
+    const parsed = saved ? parseInt(saved, 10) : NaN;
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
   });
 
   // Real-time consumption sync refs (avoid unnecessary Firestore writes & stale closures)
@@ -732,10 +751,10 @@ export default function App() {
 
   // Persistent Installation ID
   const [installationId] = useState<string>(() => {
-    const saved = localStorage.getItem('orange_installation_id');
+    const saved = safeStorageGet('orange_installation_id');
     if (saved) return saved;
     const id = generateDeviceId();
-    localStorage.setItem('orange_installation_id', id);
+    safeStorageSet('orange_installation_id', id);
     return id;
   });
   const [copiedId, setCopiedId] = useState(false);
@@ -779,21 +798,22 @@ export default function App() {
 
   // Hotspot VPN Sharing State
   const [hotspotEnabled, setHotspotEnabled] = useState<boolean>(() => {
-    return localStorage.getItem('orange_hotspot_enabled') === 'true';
+    return safeStorageGet('orange_hotspot_enabled') === 'true';
   });
   const [hotspotIp, setHotspotIp] = useState<string>(() => {
-    return localStorage.getItem('orange_hotspot_ip') || '192.168.43.1';
+    return safeStorageGet('orange_hotspot_ip') || '192.168.43.1';
   });
   const [hotspotPort, setHotspotPort] = useState<string>(() => {
-    return localStorage.getItem('orange_hotspot_port') || '8080';
+    return safeStorageGet('orange_hotspot_port') || '8080';
   });
   const [hotspotProtocol, setHotspotProtocol] = useState<'HTTP' | 'SOCKS5'>(() => {
-    const saved = localStorage.getItem('orange_hotspot_proto');
+    const saved = safeStorageGet('orange_hotspot_proto');
     return saved === 'SOCKS5' ? 'SOCKS5' : 'HTTP';
   });
   const [hotspotRelayedBytes, setHotspotRelayedBytes] = useState<number>(() => {
-    const saved = localStorage.getItem('orange_hotspot_bytes');
-    return saved ? parseInt(saved, 10) || 0 : 0;
+    const saved = safeStorageGet('orange_hotspot_bytes');
+    const parsed = saved ? parseInt(saved, 10) : NaN;
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
   });
   const [copiedHotspotField, setCopiedHotspotField] = useState<string | null>(null);
 
@@ -819,26 +839,43 @@ export default function App() {
     setNotifications((prev) => [newItem, ...prev.slice(0, 25)]);
   };
 
-  // 0. Firebase Auth listener
+  // 0. Firebase Auth listener (with safety timeout so UI never stays stuck waiting on slow networks)
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setFirebaseUser(u);
+    const fallbackTimer = setTimeout(() => {
       setAuthReady(true);
-    });
-    return () => unsub();
+    }, 4000);
+    const unsub = onAuthStateChanged(
+      auth,
+      (u) => {
+        clearTimeout(fallbackTimer);
+        setFirebaseUser(u);
+        setAuthReady(true);
+      },
+      () => {
+        clearTimeout(fallbackTimer);
+        setAuthReady(true);
+      }
+    );
+    return () => {
+      clearTimeout(fallbackTimer);
+      unsub();
+    };
   }, []);
 
   // 1. Initial Load: User Name & Saved Config
   useEffect(() => {
-    const savedName = localStorage.getItem('orange_user_name');
+    const savedName = safeStorageGet('orange_user_name');
     if (savedName && savedName.trim() !== '') {
       setUserName(savedName);
     }
 
-    const savedConfig = localStorage.getItem('orange_saved_config');
+    const savedConfig = safeStorageGet('orange_saved_config');
     if (savedConfig) {
       try {
-        setConfig(JSON.parse(savedConfig));
+        const parsed = JSON.parse(savedConfig);
+        if (parsed && typeof parsed === 'object') {
+          setConfig(parsed);
+        }
       } catch {
         // Ignore malformed local storage
       }
@@ -1083,7 +1120,13 @@ export default function App() {
         }
       },
       (err) => {
-        handleFirestoreError(err, OperationType.GET, clientPath);
+        try {
+          handleFirestoreError(err, OperationType.GET, clientPath);
+        } catch {
+          // Non-fatal: keep the VPN client interface usable if Firestore is temporarily unreachable
+        }
+        setPanelSyncStatus('waiting');
+        addLog('Synchronisation Panel temporairement indisponible (mode local actif)');
       }
     );
 
@@ -1594,14 +1637,17 @@ export default function App() {
   };
 
   // Calculations
-  const currentMb = totalTrafficBytes / (1024 * 1024);
-  const totalMb = totalQuotaGb * 1024;
+  const safeTotalQuotaGb = Number.isFinite(totalQuotaGb) && totalQuotaGb > 0 ? totalQuotaGb : 5.0;
+  const safeTrafficBytes = Number.isFinite(totalTrafficBytes) && totalTrafficBytes >= 0 ? totalTrafficBytes : 0;
+  const currentMb = safeTrafficBytes / (1024 * 1024);
+  const totalMb = safeTotalQuotaGb * 1024;
   const remainingMb = Math.max(0, totalMb - currentMb);
   const remainingGb = (remainingMb / 1024).toFixed(2);
-  const usagePercentage = Math.min(100, Math.round((currentMb / totalMb) * 100));
+  const usagePercentage = totalMb > 0 ? Math.min(100, Math.round((currentMb / totalMb) * 100)) : 0;
 
   const daysUntilExpiry = useMemo(() => {
     const expiry = new Date(expiryDate);
+    if (Number.isNaN(expiry.getTime())) return 0;
     const now = new Date();
     return Math.ceil((expiry.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
   }, [expiryDate]);

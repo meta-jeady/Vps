@@ -26,93 +26,101 @@ String? _pendingNotifTitle;
 String? _pendingNotifBody;
 
 Future<void> _initNotifications() async {
-  tz_data.initializeTimeZones();
   try {
-    final String timeZoneName = await FlutterTimezone.getLocalTimezone();
-    tz.setLocalLocation(tz.getLocation(timeZoneName));
-  } catch (_) {
-    tz.setLocalLocation(tz.getLocation('UTC'));
+    tz_data.initializeTimeZones();
+    try {
+      final String timeZoneName = await FlutterTimezone.getLocalTimezone()
+          .timeout(const Duration(seconds: 3));
+      tz.setLocalLocation(tz.getLocation(timeZoneName));
+    } catch (_) {
+      tz.setLocalLocation(tz.getLocation('UTC'));
+    }
+
+    const AndroidInitializationSettings androidInit =
+        AndroidInitializationSettings('ic_stat_shield');
+    const DarwinInitializationSettings iosInit = DarwinInitializationSettings();
+    const InitializationSettings initSettings = InitializationSettings(
+      android: androidInit,
+      iOS: iosInit,
+    );
+
+    await flutterLocalNotificationsPlugin
+        .initialize(
+          initSettings,
+          onDidReceiveNotificationResponse: (NotificationResponse response) async {
+            final payload = response.payload;
+
+            // 1. Si c'est un lien → ouvrir le navigateur
+            if (payload != null && payload.startsWith('http')) {
+              final uri = Uri.tryParse(payload);
+              if (uri != null) {
+                try {
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                } catch (_) {
+                  try {
+                    await launchUrl(uri, mode: LaunchMode.platformDefault);
+                  } catch (_) {}
+                }
+              }
+              return;
+            }
+
+            // 2. Sinon → afficher le message en grand dans l'application
+            // Format payload : "TITLE|||BODY"
+            if (payload != null && payload.contains('|||')) {
+              final parts = payload.split('|||');
+              _pendingNotifTitle = parts[0];
+              _pendingNotifBody = parts.length > 1 ? parts.sublist(1).join('|||') : '';
+            } else if (payload != null && payload.isNotEmpty) {
+              _pendingNotifTitle = "Orange VPN";
+              _pendingNotifBody = payload;
+            }
+
+            // Affiche le dialogue dès que possible
+            _showPendingNotificationDialog();
+          },
+        )
+        .timeout(const Duration(seconds: 5));
+
+    // Créer le canal avec importance MAX (alertes expiration, quota, broadcast)
+    final androidPlugin = flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+
+    await androidPlugin?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        'orange_vpn_channel',
+        'Orange VPN',
+        description: 'Notifications Orange VPN (expiration, quota, broadcast)',
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+        showBadge: true,
+      ),
+    );
+
+    // Canal silencieux dédié au débit en temps réel (icône bouclier)
+    await androidPlugin?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        'orange_vpn_live_speed',
+        'Débit Orange VPN en temps réel',
+        description: 'Affiche le débit Download/Upload en direct avec icône bouclier',
+        importance: Importance.low,
+        playSound: false,
+        enableVibration: false,
+        showBadge: false,
+      ),
+    );
+
+    // Demander la permission Android 13+ de façon non bloquante (après affichage de l'UI)
+    Future.delayed(const Duration(milliseconds: 900), () {
+      try {
+        androidPlugin?.requestNotificationsPermission();
+      } catch (_) {}
+    });
+  } catch (e) {
+    debugPrint('Orange VPN: notification init skipped safely: $e');
   }
-
-  const AndroidInitializationSettings androidInit =
-      AndroidInitializationSettings('ic_stat_shield');
-  const DarwinInitializationSettings iosInit = DarwinInitializationSettings();
-  const InitializationSettings initSettings = InitializationSettings(
-    android: androidInit,
-    iOS: iosInit,
-  );
-
-  await flutterLocalNotificationsPlugin.initialize(
-    initSettings,
-    onDidReceiveNotificationResponse: (NotificationResponse response) async {
-      final payload = response.payload;
-
-      // 1. Si c'est un lien → ouvrir le navigateur
-      if (payload != null && payload.startsWith('http')) {
-        final uri = Uri.tryParse(payload);
-        if (uri != null) {
-          try {
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
-          } catch (_) {
-            try {
-              await launchUrl(uri, mode: LaunchMode.platformDefault);
-            } catch (_) {}
-          }
-        }
-        return;
-      }
-
-      // 2. Sinon → afficher le message en grand dans l'application
-      // Format payload : "TITLE|||BODY"
-      if (payload != null && payload.contains('|||')) {
-        final parts = payload.split('|||');
-        _pendingNotifTitle = parts[0];
-        _pendingNotifBody = parts.length > 1 ? parts.sublist(1).join('|||') : '';
-      } else if (payload != null && payload.isNotEmpty) {
-        _pendingNotifTitle = "Orange VPN";
-        _pendingNotifBody = payload;
-      }
-
-      // Affiche le dialogue dès que possible
-      _showPendingNotificationDialog();
-    },
-  );
-
-  // Créer le canal avec importance MAX (alertes expiration, quota, broadcast)
-  final androidPlugin = flutterLocalNotificationsPlugin
-      .resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
-
-  await androidPlugin?.createNotificationChannel(
-    const AndroidNotificationChannel(
-      'orange_vpn_channel',
-      'Orange VPN',
-      description: 'Notifications Orange VPN (expiration, quota, broadcast)',
-      importance: Importance.max,
-      playSound: true,
-      enableVibration: true,
-      showBadge: true,
-    ),
-  );
-
-  // Canal silencieux dédié au débit en temps réel (icône bouclier)
-  await androidPlugin?.createNotificationChannel(
-    const AndroidNotificationChannel(
-      'orange_vpn_live_speed',
-      'Débit Orange VPN en temps réel',
-      description: 'Affiche le débit Download/Upload en direct avec icône bouclier',
-      importance: Importance.low,
-      playSound: false,
-      enableVibration: false,
-      showBadge: false,
-    ),
-  );
-
-  // Demander la permission Android 13+
-  await androidPlugin?.requestNotificationsPermission();
-
-  // Note: requestExactAlarmsPermission() a été retiré volontairement
-  // pour ne plus ouvrir la page système "Alarms & Reminders" à chaque démarrage.
 }
 
 /// Affiche le message de la notification en grand (l'utilisateur doit le lire)
@@ -186,14 +194,17 @@ void _showPendingNotificationDialog() {
   });
 }
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
-  await _initNotifications();
+  // Afficher immédiatement l'interface VPN sans jamais bloquer sur les plugins natifs
   runApp(const OrangeVpnApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(_initNotifications());
+  });
 }
 
 class OrangeVpnApp extends StatefulWidget {
@@ -532,6 +543,7 @@ class _HomeScreenState extends State<HomeScreen>
   int lastNotified100MbThreshold = 0;
   Timer? _broadcastPollTimer;
   Timer? _panelSyncTimer;
+  Timer? _clockTimer;
   bool _isPanelSuspended = false;
   bool _isPanelManaged = false;
   bool _isSyncingPanel = false;
@@ -598,7 +610,8 @@ class _HomeScreenState extends State<HomeScreen>
       vsync: this,
     );
 
-    Stream.periodic(const Duration(seconds: 1)).listen((_) {
+    _clockTimer?.cancel();
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (estConnecte && connectedAt != null && mounted) {
         final d = DateTime.now().difference(connectedAt!);
         setState(() {
@@ -729,6 +742,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    _clockTimer?.cancel();
     _broadcastPollTimer?.cancel();
     _panelSyncTimer?.cancel();
     _pulseController.dispose();
@@ -2100,18 +2114,24 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> loadTrafficData() async {
-    final p = await SharedPreferences.getInstance();
-    setState(() {
-      uploadTotal = p.getInt('uploadTotal') ?? 0;
-      downloadTotal = p.getInt('downloadTotal') ?? 0;
-      lastUpSession = uploadTotal;
-      lastDownSession = downloadTotal;
-    });
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      setState(() {
+        uploadTotal = p.getInt('uploadTotal') ?? 0;
+        downloadTotal = p.getInt('downloadTotal') ?? 0;
+        lastUpSession = uploadTotal;
+        lastDownSession = downloadTotal;
+      });
+    } catch (_) {}
   }
 
   Future<void> loadSettingsData() async {
-    final p = await SharedPreferences.getInstance();
-    setState(() => blockedApps = p.getStringList('blockedApps') ?? []);
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      setState(() => blockedApps = p.getStringList('blockedApps') ?? []);
+    } catch (_) {}
   }
 
   String formatBytes(int bytes) {
@@ -2158,12 +2178,12 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> initCore() async {
     addLog("Initialisation du noyau Xray...");
-    await v2ray.initializeV2Ray();
     try {
+      await v2ray.initializeV2Ray().timeout(const Duration(seconds: 10));
       final v = await v2ray.getCoreVersion();
       addLog("Noyau Xray opérationnel (v$v)");
     } catch (e) {
-      addLog("Core: $e");
+      addLog("Initialisation noyau différée : $e");
     }
   }
 
@@ -2200,52 +2220,57 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> loadSavedConfig() async {
-    final p = await SharedPreferences.getInstance();
-    if (p.getBool('isLocked') ?? false) {
-      final expStr = p.getString('lockedExpireDate');
-      final savedQuota = p.getInt('lockedQuotaBytes');
-      final savedUsageKey = p.getString('lockedUsageKey');
-      setState(() {
-        isLocked = true;
-        hasConfig = true;
-        lockedName = p.getString('lockedName');
-        profileName = lockedName ?? "Configuration Orange";
-        modeSelectionne = p.getString('lockedMode') ?? "VLESS / VMess";
-        lockedHost = p.getString('lockedHost');
-        lockedConfig = p.getString('lockedConfig');
-        lockedExpireDate = expStr != null ? DateTime.tryParse(expStr) : null;
-        hostCtrl.text = "*******";
-        configCtrl.text = "******** Configuration Sécurisée ********";
-        detectedHost = "Chiffré & Verrouillé";
-        detectedPath = "Protégé";
-        detectedServer = "Serveur Privé";
-        dataQuotaBytes = savedQuota;
-        usageKey = savedUsageKey;
-      });
-      if (savedUsageKey != null && savedUsageKey.isNotEmpty) {
-        await _loadConsumedBytes(savedUsageKey);
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      if (p.getBool('isLocked') ?? false) {
+        final expStr = p.getString('lockedExpireDate');
+        final savedQuota = p.getInt('lockedQuotaBytes');
+        final savedUsageKey = p.getString('lockedUsageKey');
+        setState(() {
+          isLocked = true;
+          hasConfig = true;
+          lockedName = p.getString('lockedName');
+          profileName = lockedName ?? "Configuration Orange";
+          modeSelectionne = p.getString('lockedMode') ?? "VLESS / VMess";
+          lockedHost = p.getString('lockedHost');
+          lockedConfig = p.getString('lockedConfig');
+          lockedExpireDate = expStr != null ? DateTime.tryParse(expStr) : null;
+          hostCtrl.text = "*******";
+          configCtrl.text = "******** Configuration Sécurisée ********";
+          detectedHost = "Chiffré & Verrouillé";
+          detectedPath = "Protégé";
+          detectedServer = "Serveur Privé";
+          dataQuotaBytes = savedQuota;
+          usageKey = savedUsageKey;
+        });
+        if (savedUsageKey != null && savedUsageKey.isNotEmpty) {
+          await _loadConsumedBytes(savedUsageKey);
+        }
+        addLog("Profil verrouillé chargé : $profileName");
+        return;
       }
-      addLog("Profil verrouillé chargé : $profileName");
-      return;
-    }
 
-    final raw = p.getString('savedConfig');
-    final host = p.getString('savedHost');
-    final pName = p.getString('savedProfileName');
-    final srv = p.getString('savedServer');
-    final pth = p.getString('savedPath');
+      final raw = p.getString('savedConfig');
+      final host = p.getString('savedHost');
+      final pName = p.getString('savedProfileName');
+      final srv = p.getString('savedServer');
+      final pth = p.getString('savedPath');
 
-    if (raw != null && raw.isNotEmpty) {
-      setState(() {
-        isLocked = false;
-        hasConfig = true;
-        configCtrl.text = raw;
-        hostCtrl.text = host ?? "";
-        profileName = pName ?? "Profil VLESS";
-        detectedHost = host ?? "";
-        detectedPath = pth ?? "/";
-        detectedServer = srv ?? "";
-      });
+      if (raw != null && raw.isNotEmpty && mounted) {
+        setState(() {
+          isLocked = false;
+          hasConfig = true;
+          configCtrl.text = raw;
+          hostCtrl.text = host ?? "";
+          profileName = pName ?? "Profil VLESS";
+          detectedHost = host ?? "";
+          detectedPath = pth ?? "/";
+          detectedServer = srv ?? "";
+        });
+      }
+    } catch (e) {
+      addLog("Chargement config ignoré : $e");
     }
   }
 
@@ -3904,6 +3929,7 @@ class _HomeScreenState extends State<HomeScreen>
             height: 36,
             fit: BoxFit.cover,
             filterQuality: FilterQuality.high,
+            errorBuilder: (_, __, ___) => const OrangeShield(size: 36),
           ),
         ),
         const SizedBox(width: 10),
