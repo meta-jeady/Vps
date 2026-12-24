@@ -34,21 +34,24 @@ jobs:
           flutter create . --org com.kco4p --project-name kco4p_vpn --platforms=android
           flutter pub get
 
-      # === Forcer compileSdk / targetSdk 36 ===
-      - name: Force compileSdk 36
+      # === Forcer compileSdk 36 + Desugaring ===
+      - name: Force compileSdk 36 + Desugaring
         run: |
           if [ -f "android/app/build.gradle.kts" ]; then
             sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/g' android/app/build.gradle.kts
             sed -i 's/targetSdk = flutter.targetSdkVersion/targetSdk = 36/g' android/app/build.gradle.kts
             sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle.kts
-            cat android/app/build.gradle.kts
-          fi
-          if [ -f "android/app/build.gradle" ]; then
-            sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/g' android/app/build.gradle
-            sed -i 's/compileSdk flutter.compileSdkVersion/compileSdk 36/g' android/app/build.gradle
-            sed -i 's/targetSdk = flutter.targetSdkVersion/targetSdk = 36/g' android/app/build.gradle
-            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle
-            cat android/app/build.gradle
+            python3 << 'PY'
+          import pathlib
+          p = pathlib.Path("android/app/build.gradle.kts")
+          t = p.read_text()
+          if "isCoreLibraryDesugaringEnabled" not in t:
+              t = t.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
+          if "desugar_jdk_libs" not in t:
+              t += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+          p.write_text(t)
+          print(p.read_text())
+          PY
           fi
 
       # === Forcer le nom "Orange VPN" ===
