@@ -24,7 +24,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
+          flutter-version: '3.35.4'
           channel: 'stable'
           cache: true
 
@@ -34,6 +34,25 @@ jobs:
           flutter create . --org com.kco4p --project-name kco4p_vpn --platforms=android
           flutter pub get
 
+      # === NOUVEAU : Forcer compileSdk / targetSdk 35 ===
+      - name: Force compileSdk 35
+        run: |
+          # Fichier Kotlin DSL (nouveau Flutter)
+          if [ -f "android/app/build.gradle.kts" ]; then
+            sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' android/app/build.gradle.kts
+            sed -i 's/targetSdk = flutter.targetSdkVersion/targetSdk = 35/g' android/app/build.gradle.kts
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle.kts
+            cat android/app/build.gradle.kts
+          fi
+          # Fichier Groovy (ancien Flutter)
+          if [ -f "android/app/build.gradle" ]; then
+            sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' android/app/build.gradle
+            sed -i 's/compileSdk flutter.compileSdkVersion/compileSdk 35/g' android/app/build.gradle
+            sed -i 's/targetSdk = flutter.targetSdkVersion/targetSdk = 35/g' android/app/build.gradle
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/g' android/app/build.gradle
+            cat android/app/build.gradle
+          fi
+
       # === Forcer le nom "Orange VPN" ===
       - name: Force App Name to Orange VPN
         run: |
@@ -41,14 +60,14 @@ jobs:
           if [ -f "android/app/src/main/res/values/strings.xml" ]; then
             sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">Orange VPN<\/string>/g' android/app/src/main/res/values/strings.xml
           fi
-          echo " Nom de l'application forcé à : Orange VPN"
-          cat android/app/src/main/AndroidManifest.xml | grep android:label
+          echo "Nom de l'application forcé à : Orange VPN"
+          grep android:label android/app/src/main/AndroidManifest.xml
 
       - name: Generate custom launcher icons
         run: |
           if [ -f "assets/logo.png" ]; then
             echo "Logo trouvé → génération des icônes..."
-            dart run flutter_launcher_icons
+            dart run flutter_launcher_icons || echo "flutter_launcher_icons a échoué, on continue"
           else
             echo "assets/logo.png introuvable"
           fi
