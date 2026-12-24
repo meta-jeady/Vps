@@ -30,11 +30,17 @@ jobs:
 
       - name: Clean old Android folder & regenerate
         run: |
+          if [ -f "android/app/src/main/AndroidManifest.xml" ]; then
+            cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml.bak
+          fi
           rm -rf android
           flutter create . --org com.kco4p --project-name kco4p_vpn --platforms=android
+          if [ -f "/tmp/AndroidManifest.xml.bak" ]; then
+            cp /tmp/AndroidManifest.xml.bak android/app/src/main/AndroidManifest.xml
+          fi
           flutter pub get
 
-      - name: Force compileSdk 36 + Desugaring
+      - name: Force compileSdk 36 + Desugaring + Legacy JNI Packaging
         run: |
           if [ -f "android/app/build.gradle.kts" ]; then
             sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/g' android/app/build.gradle.kts
@@ -46,6 +52,8 @@ jobs:
           t = p.read_text()
           if "isCoreLibraryDesugaringEnabled" not in t:
               t = t.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
+          if "useLegacyPackaging" not in t:
+              t = t.replace("android {", "android {\n    packaging {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }", 1)
           if "desugar_jdk_libs" not in t:
               t += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
           p.write_text(t)

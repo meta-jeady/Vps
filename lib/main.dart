@@ -2218,8 +2218,13 @@ class _HomeScreenState extends State<HomeScreen>
       final flow = params['flow'] != null ? _normalizeUuid(params['flow']!) : '';
       final fp = params['fp'] != null ? _normalizeUuid(params['fp']!) : '';
       final alpn = params['alpn'] != null ? _normalizeUuid(params['alpn']!) : '';
-      final allowInsecure = params['allowinsecure'] == '1' ||
-          (params['allowinsecure'] ?? '').toLowerCase() == 'true';
+      final rawAllowInsecure = (params['allowinsecure'] ?? '').toLowerCase();
+      final isFrontedSni = security == 'tls' &&
+          sni.isNotEmpty &&
+          sni.toLowerCase() != server.toLowerCase();
+      final allowInsecure = rawAllowInsecure == '1' ||
+          rawAllowInsecure == 'true' ||
+          (rawAllowInsecure.isEmpty && isFrontedSni);
       final name = rawHash.isNotEmpty ? _normalizeUuid(rawHash) : 'Orange VLESS Profil';
 
       return {
@@ -2323,6 +2328,10 @@ class _HomeScreenState extends State<HomeScreen>
           'listen': '127.0.0.1',
           'protocol': 'socks',
           'settings': {'auth': 'noauth', 'udp': true},
+          'sniffing': {
+            'enabled': true,
+            'destOverride': ['http', 'tls', 'quic'],
+          },
         },
         {
           'tag': 'http-hotspot',
@@ -2479,6 +2488,7 @@ class _HomeScreenState extends State<HomeScreen>
             }
             if (vlessDetails["allowInsecure"] == "true") {
               tls["allowInsecure"] = true;
+              addLog("TLS allowInsecure activé (SNI ≠ serveur)");
             }
             stream["tlsSettings"] = tls;
           }
@@ -2548,6 +2558,12 @@ class _HomeScreenState extends State<HomeScreen>
               httpPort = port;
             } else if (proto == "socks" && port != null) {
               socksPort = port;
+              if (ib["sniffing"] is! Map) {
+                ib["sniffing"] = {
+                  "enabled": true,
+                  "destOverride": ["http", "tls", "quic"],
+                };
+              }
             }
           }
         }
