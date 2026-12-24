@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" class="dark">
+<html lang="fr">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -29,10 +29,10 @@
                 900: '#7C2D12',
               },
               dark: {
-                bg: '#0B0D12',
-                card: '#13161F',
-                surface: '#1A1E29',
-                border: '#242938'
+                bg: '#091A38',
+                card: '#0F254E',
+                surface: '#163266',
+                border: '#214482'
               }
             }
           }
@@ -52,6 +52,56 @@
       .tabular-nums {
         font-variant-numeric: tabular-nums;
       }
+      /* Thème Bleu — remappe les surfaces sombres vers une palette Bleu Royal cohérente */
+      html.theme-blue body {
+        background-color: #091A38 !important;
+        color: #F0F6FF !important;
+      }
+      html.theme-blue [class*="dark:bg-[#0B0D12]"],
+      html.theme-blue [class*="dark:bg-[#0E1118]"],
+      html.theme-blue [class*="dark:bg-slate-950"] {
+        background-color: #091A38 !important;
+      }
+      html.theme-blue [class*="dark:bg-[#0B0D12]/90"] {
+        background-color: rgba(9, 26, 56, 0.92) !important;
+      }
+      html.theme-blue [class*="dark:bg-[#0E1118]/95"] {
+        background-color: rgba(9, 26, 56, 0.96) !important;
+      }
+      html.theme-blue [class*="dark:bg-[#13161F]"],
+      html.theme-blue [class*="dark:bg-[#191E29]"],
+      html.theme-blue [class*="dark:bg-slate-900"] {
+        background-color: #0F254E !important;
+      }
+      html.theme-blue [class*="dark:bg-[#1A1E29]"],
+      html.theme-blue [class*="dark:bg-[#1E2432]"],
+      html.theme-blue [class*="dark:bg-[#222836]"],
+      html.theme-blue [class*="dark:bg-slate-800"] {
+        background-color: #163266 !important;
+      }
+      html.theme-blue [class*="dark:hover:bg-[#1A1E29]"]:hover,
+      html.theme-blue [class*="dark:hover:bg-[#222836]"]:hover,
+      html.theme-blue [class*="dark:hover:bg-[#232838]"]:hover,
+      html.theme-blue [class*="dark:hover:bg-[#242938]"]:hover,
+      html.theme-blue [class*="dark:hover:bg-slate-800"]:hover {
+        background-color: #1E4080 !important;
+      }
+      html.theme-blue [class*="dark:border-slate-800"],
+      html.theme-blue [class*="dark:border-slate-700"] {
+        border-color: rgba(56, 114, 210, 0.38) !important;
+      }
+      html.theme-blue [class*="dark:divide-slate-800"] > :not([hidden]) ~ :not([hidden]) {
+        border-color: rgba(56, 114, 210, 0.28) !important;
+      }
+      html.theme-blue [class*="dark:text-slate-400"] {
+        color: #96B8EE !important;
+      }
+      html.theme-blue [class*="dark:text-slate-300"] {
+        color: #C9DCFA !important;
+      }
+      html.theme-blue [class*="dark:text-slate-200"] {
+        color: #E2EEFF !important;
+      }
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after {
           animation-duration: 0.01ms !important;
@@ -61,7 +111,7 @@
       }
     </style>
   </head>
-  <body class="bg-[#0B0D12] text-slate-100 antialiased min-h-screen">
+  <body class="bg-[#F4F7FB] text-slate-900 antialiased min-h-screen">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

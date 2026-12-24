@@ -33,10 +33,17 @@ jobs:
           if [ -f "android/app/src/main/AndroidManifest.xml" ]; then
             cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml.bak
           fi
+          if [ -f "android/app/src/main/res/drawable/ic_stat_shield.xml" ]; then
+            cp android/app/src/main/res/drawable/ic_stat_shield.xml /tmp/ic_stat_shield.xml.bak
+          fi
           rm -rf android
           flutter create . --org com.kco4p --project-name kco4p_vpn --platforms=android
           if [ -f "/tmp/AndroidManifest.xml.bak" ]; then
             cp /tmp/AndroidManifest.xml.bak android/app/src/main/AndroidManifest.xml
+          fi
+          if [ -f "/tmp/ic_stat_shield.xml.bak" ]; then
+            mkdir -p android/app/src/main/res/drawable
+            cp /tmp/ic_stat_shield.xml.bak android/app/src/main/res/drawable/ic_stat_shield.xml
           fi
           flutter pub get
 

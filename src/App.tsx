@@ -38,7 +38,9 @@ import {
   Smartphone,
   ArrowLeft,
   Share2,
-  Server
+  Server,
+  Search,
+  Droplet
 } from 'lucide-react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -147,16 +149,20 @@ const playChime = (type: 'alert' | 'success' | 'broadcast' = 'alert') => {
   }
 };
 
+// Shield SVG icon data URL for system notifications
+const SHIELD_ICON_DATA_URL =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 6 L88 22 C88 62 50 88 50 94 C50 88 12 62 12 22 Z' fill='%23FF7900' stroke='%23FFD180' stroke-width='5'/%3E%3Cpath d='M35 50 L46 61 L67 39' fill='none' stroke='white' stroke-width='8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
+
 // Native Browser System Notification Dispatcher
 const sendSystemNotification = async (title: string, body: string) => {
   try {
     if (!('Notification' in window)) return;
     if (Notification.permission === 'granted') {
-      new Notification(title, { body });
+      new Notification(title, { body, icon: SHIELD_ICON_DATA_URL });
     } else if (Notification.permission !== 'denied') {
       const perm = await Notification.requestPermission();
       if (perm === 'granted') {
-        new Notification(title, { body });
+        new Notification(title, { body, icon: SHIELD_ICON_DATA_URL });
       }
     }
   } catch (e) {
@@ -243,31 +249,60 @@ const RoundAppLogo: React.FC<{
   );
 };
 
-// Ultra-fine SVG Dual-Wave Telemetry Graph spanning across the exact horizontal middle of the Power Button
+// Format speed cleanly in KB/s or MB/s
+const formatSpeed = (kbps: number): string => {
+  if (kbps >= 1024) return `${(kbps / 1024).toFixed(2)} MB/s`;
+  return `${kbps.toFixed(kbps >= 100 ? 0 : 1)} KB/s`;
+};
+
+// Real Live Area/Line Telemetry Chart with Grid, Y/X Axes, Stats & Hover Crosshair
 const TrafficChart: React.FC<{
   uploadSeries: number[];
   downloadSeries: number[];
+  uploadSpeed: number;
+  downloadSpeed: number;
   isConnected: boolean;
-}> = ({ uploadSeries, downloadSeries, isConnected }) => {
-  const width = 960;
-  const height = 148;
-  const midY = height / 2;
-  const hasTraffic =
-    isConnected ||
-    downloadSeries.some((v) => v > 0) ||
-    uploadSeries.some((v) => v > 0);
+  isBlue: boolean;
+}> = ({ uploadSeries, downloadSeries, uploadSpeed, downloadSpeed, isConnected, isBlue }) => {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const width = 680;
+  const height = 210;
+  const padLeft = 58;
+  const padRight = 16;
+  const padTop = 18;
+  const padBottom = 30;
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
 
-  const maxVal = Math.max(120, ...uploadSeries, ...downloadSeries);
+  const count = Math.max(2, downloadSeries.length);
+  const peakRaw = Math.max(...downloadSeries, ...uploadSeries, 0);
+  const peakDown = Math.max(...downloadSeries, 0);
+  const peakUp = Math.max(...uploadSeries, 0);
+  const avgDown =
+    downloadSeries.length > 0
+      ? downloadSeries.reduce((a, b) => a + b, 0) / downloadSeries.length
+      : 0;
 
-  const buildSmoothWave = (series: number[], mirrorDown: boolean) => {
-    const pts = series.map((val, idx) => {
-      const x = (idx / Math.max(1, series.length - 1)) * width;
-      const amp = (val / maxVal) * (height * 0.42);
-      const y = mirrorDown ? midY + amp : midY - amp;
-      return { x, y };
-    });
+  // Nice rounded Y-axis ceiling
+  const rawMax = Math.max(60, peakRaw * 1.18);
+  const maxVal =
+    rawMax <= 100
+      ? 100
+      : rawMax <= 250
+      ? 250
+      : rawMax <= 500
+      ? 500
+      : rawMax <= 1024
+      ? Math.ceil(rawMax / 200) * 200
+      : Math.ceil(rawMax / 512) * 512;
 
-    if (pts.length < 2) return { line: '', area: '' };
+  const yTicks = [0, 0.25, 0.5, 0.75, 1];
+  const xFor = (idx: number) => padLeft + (idx / (count - 1)) * plotW;
+  const yFor = (val: number) => padTop + plotH - Math.min(1, Math.max(0, val / maxVal)) * plotH;
+
+  const buildSmoothCurve = (series: number[]) => {
+    const pts = series.map((val, idx) => ({ x: xFor(idx), y: yFor(val) }));
+    if (pts.length < 2) return { line: '', area: '', last: { x: padLeft, y: padTop + plotH } };
     let line = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
     for (let i = 0; i < pts.length - 1; i++) {
       const p0 = pts[i];
@@ -276,96 +311,252 @@ const TrafficChart: React.FC<{
       line += ` C ${cx.toFixed(1)} ${p0.y.toFixed(1)}, ${cx.toFixed(1)} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
     }
     const last = pts[pts.length - 1];
-    const area = `${line} L ${last.x.toFixed(1)} ${midY} L ${pts[0].x.toFixed(1)} ${midY} Z`;
-    return { line, area };
+    const baseY = padTop + plotH;
+    const area = `${line} L ${last.x.toFixed(1)} ${baseY} L ${pts[0].x.toFixed(1)} ${baseY} Z`;
+    return { line, area, last };
   };
 
-  const buildIdleWave = () => {
-    const steps = 64;
-    let d = '';
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const x = t * width;
-      const y = midY + Math.sin(t * Math.PI * 6) * 4.2;
-      d += i === 0 ? `M ${x.toFixed(1)} ${y.toFixed(1)}` : ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
+  const downCurve = buildSmoothCurve(downloadSeries);
+  const upCurve = buildSmoothCurve(uploadSeries);
+
+  const gridStroke = isBlue ? 'rgba(125, 175, 255, 0.16)' : 'rgba(148, 163, 184, 0.28)';
+  const labelFill = isBlue ? '#96B8EE' : '#64748B';
+
+  const handlePointer = (e: React.MouseEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = ((e.clientX - rect.left) / rect.width) * width;
+    const ratio = (relX - padLeft) / plotW;
+    if (ratio < 0 || ratio > 1) {
+      setHoverIdx(null);
+      return;
     }
-    return d;
+    const idx = Math.round(ratio * (count - 1));
+    setHoverIdx(Math.max(0, Math.min(count - 1, idx)));
   };
-
-  const downWave = buildSmoothWave(downloadSeries, false);
-  const upWave = buildSmoothWave(uploadSeries, true);
 
   return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio="none"
-      className="w-full h-full pointer-events-none"
-      aria-label="Graphique fin de bande passante au centre du bouton principal"
-    >
-      <defs>
-        <linearGradient id="centerDownGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#10B981" stopOpacity="0.18" />
-          <stop offset="100%" stopColor="#10B981" stopOpacity="0.0" />
-        </linearGradient>
-        <linearGradient id="centerUpGrad" x1="0" y1="1" x2="0" y2="0">
-          <stop offset="0%" stopColor="#FF7900" stopOpacity="0.18" />
-          <stop offset="100%" stopColor="#FF7900" stopOpacity="0.0" />
-        </linearGradient>
-      </defs>
+    <div className="space-y-3">
+      {/* KPI Header Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Activity size={16} className={isConnected ? 'text-emerald-500' : 'text-orange-500'} />
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            Graphique de débit en temps réel
+          </h2>
+          {isConnected && (
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              Live
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-4 text-xs font-mono tabular-nums">
+          <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+            <span>↓ {formatSpeed(downloadSpeed)}</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-orange-600 dark:text-orange-400 font-bold">
+            <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
+            <span>↑ {formatSpeed(uploadSpeed)}</span>
+          </span>
+        </div>
+      </div>
 
-      {/* Permanent hairline centerline */}
-      <line
-        x1="0"
-        y1={midY}
-        x2={width}
-        y2={midY}
-        stroke={isConnected ? '#10B981' : '#FF7900'}
-        strokeOpacity="0.22"
-        strokeWidth="1"
-      />
+      {/* Interactive Real Chart Canvas */}
+      <div className="relative rounded-2xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 p-2 sm:p-3">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="w-full h-44 sm:h-52 select-none"
+          role="img"
+          aria-label="Graphique temps réel des débits de téléchargement et d'envoi"
+          onMouseMove={handlePointer}
+          onMouseLeave={() => setHoverIdx(null)}
+        >
+          <defs>
+            <linearGradient id="realDownGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#10B981" stopOpacity={isBlue ? '0.35' : '0.28'} />
+              <stop offset="100%" stopColor="#10B981" stopOpacity="0.02" />
+            </linearGradient>
+            <linearGradient id="realUpGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#FF7900" stopOpacity={isBlue ? '0.30' : '0.24'} />
+              <stop offset="100%" stopColor="#FF7900" stopOpacity="0.02" />
+            </linearGradient>
+          </defs>
 
-      {!hasTraffic ? (
-        <path
-          d={buildIdleWave()}
-          fill="none"
-          stroke="#FF7900"
-          strokeOpacity="0.30"
-          strokeWidth="1.2"
-          strokeLinecap="round"
-        />
-      ) : (
-        <>
-          {downWave.line && (
+          {/* Horizontal Grid Lines + Y-Axis Scale Labels */}
+          {yTicks.map((t) => {
+            const val = maxVal * t;
+            const y = yFor(val);
+            const txt = val >= 1024 ? `${(val / 1024).toFixed(1)}M` : `${Math.round(val)}K`;
+            return (
+              <g key={t}>
+                <line
+                  x1={padLeft}
+                  y1={y}
+                  x2={width - padRight}
+                  y2={y}
+                  stroke={gridStroke}
+                  strokeWidth={t === 0 ? '1.2' : '1'}
+                  strokeDasharray={t === 0 ? undefined : '4 4'}
+                />
+                <text
+                  x={padLeft - 8}
+                  y={y + 4}
+                  textAnchor="end"
+                  fontSize="10.5"
+                  fontFamily="JetBrains Mono, monospace"
+                  fill={labelFill}
+                >
+                  {t === 0 ? '0' : txt}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Vertical faint grid lines */}
+          {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+            const x = padLeft + plotW * t;
+            return (
+              <line
+                key={`v-${t}`}
+                x1={x}
+                y1={padTop}
+                x2={x}
+                y2={padTop + plotH}
+                stroke={gridStroke}
+                strokeWidth="0.7"
+                strokeDasharray="2 5"
+              />
+            );
+          })}
+
+          {/* Download Filled Area & Line */}
+          {downCurve.line && (
             <>
-              <path d={downWave.area} fill="url(#centerDownGrad)" />
+              <path d={downCurve.area} fill="url(#realDownGrad)" />
               <path
-                d={downWave.line}
+                d={downCurve.line}
                 fill="none"
                 stroke="#10B981"
-                strokeWidth="1.4"
+                strokeWidth="2.4"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                strokeOpacity="0.9"
               />
             </>
           )}
-          {upWave.line && (
+
+          {/* Upload Filled Area & Line */}
+          {upCurve.line && (
             <>
-              <path d={upWave.area} fill="url(#centerUpGrad)" />
+              <path d={upCurve.area} fill="url(#realUpGrad)" />
               <path
-                d={upWave.line}
+                d={upCurve.line}
                 fill="none"
                 stroke="#FF7900"
-                strokeWidth="1.4"
+                strokeWidth="2.1"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                strokeOpacity="0.9"
               />
             </>
           )}
-        </>
-      )}
-    </svg>
+
+          {/* Live pulsing endpoints */}
+          {isConnected && (
+            <>
+              <circle cx={downCurve.last.x} cy={downCurve.last.y} r="4.5" fill="#10B981" stroke="#ffffff" strokeWidth="1.8" />
+              <circle cx={upCurve.last.x} cy={upCurve.last.y} r="4" fill="#FF7900" stroke="#ffffff" strokeWidth="1.6" />
+            </>
+          )}
+
+          {/* Hover Crosshair & Tooltip */}
+          {hoverIdx !== null && (
+            <g>
+              <line
+                x1={xFor(hoverIdx)}
+                y1={padTop}
+                x2={xFor(hoverIdx)}
+                y2={padTop + plotH}
+                stroke={isBlue ? '#60A5FA' : '#94A3B8'}
+                strokeWidth="1.2"
+                strokeDasharray="3 3"
+              />
+              <circle
+                cx={xFor(hoverIdx)}
+                cy={yFor(downloadSeries[hoverIdx] || 0)}
+                r="4.5"
+                fill="#10B981"
+                stroke="#fff"
+                strokeWidth="1.6"
+              />
+              <circle
+                cx={xFor(hoverIdx)}
+                cy={yFor(uploadSeries[hoverIdx] || 0)}
+                r="4.2"
+                fill="#FF7900"
+                stroke="#fff"
+                strokeWidth="1.6"
+              />
+            </g>
+          )}
+
+          {/* X-Axis Time Labels */}
+          {[
+            { frac: 0, label: `-${count - 1}s` },
+            { frac: 0.5, label: `-${Math.round((count - 1) / 2)}s` },
+            { frac: 1, label: 'Maintenant' },
+          ].map((tick) => (
+            <text
+              key={tick.label}
+              x={padLeft + plotW * tick.frac}
+              y={height - 8}
+              textAnchor={tick.frac === 0 ? 'start' : tick.frac === 1 ? 'end' : 'middle'}
+              fontSize="10.5"
+              fontFamily="JetBrains Mono, monospace"
+              fill={labelFill}
+            >
+              {tick.label}
+            </text>
+          ))}
+        </svg>
+
+        {/* Floating Tooltip on Hover */}
+        {hoverIdx !== null && (
+          <div
+            className="pointer-events-none absolute top-3 right-3 px-2.5 py-1.5 rounded-lg bg-white/95 dark:bg-[#13161F]/95 border border-slate-200 dark:border-slate-700 shadow-md text-[11px] font-mono tabular-nums space-y-0.5"
+          >
+            <div className="text-[10px] text-slate-400">il y a {count - 1 - hoverIdx}s</div>
+            <div className="text-emerald-600 dark:text-emerald-400 font-bold">
+              ↓ {formatSpeed(downloadSeries[hoverIdx] || 0)}
+            </div>
+            <div className="text-orange-600 dark:text-orange-400 font-bold">
+              ↑ {formatSpeed(uploadSeries[hoverIdx] || 0)}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Compact Summary Metrics */}
+      <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+        <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/70 dark:border-slate-800 px-3 py-2">
+          <div className="text-[10px] text-slate-500 dark:text-slate-400">Pic Download</div>
+          <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+            {formatSpeed(peakDown)}
+          </div>
+        </div>
+        <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/70 dark:border-slate-800 px-3 py-2">
+          <div className="text-[10px] text-slate-500 dark:text-slate-400">Pic Upload</div>
+          <div className="font-mono font-bold text-orange-600 dark:text-orange-400">
+            {formatSpeed(peakUp)}
+          </div>
+        </div>
+        <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/70 dark:border-slate-800 px-3 py-2">
+          <div className="text-[10px] text-slate-500 dark:text-slate-400">Moyenne ↓</div>
+          <div className="font-mono font-bold text-slate-800 dark:text-slate-200">
+            {formatSpeed(avgDown)}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 };
 
@@ -437,16 +628,18 @@ const CircularQuotaRing: React.FC<{
 };
 
 export default function App() {
-  // Theme State (Dark Obsidian Pro by default, switchable to Clean Pearl)
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    const saved = localStorage.getItem('orange_theme_dark');
-    return saved !== null ? saved === 'true' : true;
+  // Theme State: ONLY Thème Blanc ('white') and Thème Bleu ('blue')
+  const [themeMode, setThemeMode] = useState<'white' | 'blue'>(() => {
+    const saved = localStorage.getItem('orange_theme_mode');
+    return saved === 'blue' ? 'blue' : 'white';
   });
+  const isBlue = themeMode === 'blue';
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
-    localStorage.setItem('orange_theme_dark', String(isDark));
-  }, [isDark]);
+    document.documentElement.classList.toggle('dark', isBlue);
+    document.documentElement.classList.toggle('theme-blue', isBlue);
+    localStorage.setItem('orange_theme_mode', themeMode);
+  }, [themeMode, isBlue]);
 
   // Active Navigation Tab (Default to the redesigned Premium Client VPN interface)
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
@@ -537,7 +730,9 @@ export default function App() {
     `[${new Date().toLocaleTimeString()}] Orange VPN v${APP_VERSION} initialisé`,
     `[${new Date().toLocaleTimeString()}] Moteur Xray Core v1.2.0 prêt (@kcorp-tech)`,
   ]);
-  const [logFilter, setLogFilter] = useState<'all' | 'alerts' | 'tunnel'>('all');
+  const [logFilter, setLogFilter] = useState<'all' | 'success' | 'alerts' | 'tunnel'>('all');
+  const [logSearch, setLogSearch] = useState<string>('');
+  const [copiedLogs, setCopiedLogs] = useState<boolean>(false);
 
   // Other Modals & Input
   const [showSettings, setShowSettings] = useState(false);
@@ -1356,17 +1551,46 @@ export default function App() {
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
-  const filteredLogs = useMemo(() => {
-    if (logFilter === 'all') return logs;
-    if (logFilter === 'alerts') {
-      return logs.filter(
-        (l) => l.includes('Alerte') || l.includes('invalide') || l.includes('Erreur') || l.includes('Diffusion')
-      );
+  const classifyLog = (log: string): 'success' | 'error' | 'alert' | 'tunnel' | 'info' => {
+    if (log.includes('invalide') || log.includes('Erreur') || log.includes('refusée') || log.includes('suspendu')) {
+      return 'error';
     }
-    return logs.filter(
-      (l) => l.includes('Tunnel') || l.includes('Négociation') || l.includes('Configuration') || l.includes('Latence')
-    );
-  }, [logs, logFilter]);
+    if (log.includes('Alerte') || log.includes('Diffusion') || log.includes('attente')) {
+      return 'alert';
+    }
+    if (log.includes('succès') || log.includes('établi') || log.includes('activé') || log.includes('appliquée') || log.includes('reçue')) {
+      return 'success';
+    }
+    if (log.includes('Tunnel') || log.includes('Négociation') || log.includes('Latence') || log.includes('Protocole') || log.includes('Hotspot')) {
+      return 'tunnel';
+    }
+    return 'info';
+  };
+
+  const logStats = useMemo(() => {
+    let success = 0;
+    let tunnel = 0;
+    let alerts = 0;
+    for (const l of logs) {
+      const k = classifyLog(l);
+      if (k === 'success') success++;
+      else if (k === 'tunnel') tunnel++;
+      else if (k === 'alert' || k === 'error') alerts++;
+    }
+    return { total: logs.length, success, tunnel, alerts };
+  }, [logs]);
+
+  const filteredLogs = useMemo(() => {
+    const q = logSearch.trim().toLowerCase();
+    return logs.filter((l) => {
+      if (q && !l.toLowerCase().includes(q)) return false;
+      if (logFilter === 'all') return true;
+      const k = classifyLog(l);
+      if (logFilter === 'success') return k === 'success';
+      if (logFilter === 'tunnel') return k === 'tunnel';
+      return k === 'alert' || k === 'error';
+    });
+  }, [logs, logFilter, logSearch]);
 
   return (
     <div className="min-h-screen bg-[#F4F6F9] dark:bg-[#0B0D12] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-200 selection:bg-orange-500 selection:text-white pb-20 lg:pb-8">
@@ -1386,22 +1610,39 @@ export default function App() {
       {/* ================================================================ */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-[#0B0D12]/90 backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Top-Left About button + Brand Wordmark */}
+          {/* Zone 1: Top-Left Shield Live Speed Notification + Brand Wordmark */}
           <div className="flex items-center gap-2 shrink-0">
             <button
-              onClick={() => setShowWelcomeModal(true)}
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors"
-              title="À propos"
-              aria-label="À propos"
+              onClick={() => {
+                setShowNotificationDrawer(true);
+                setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+              }}
+              className={`relative min-h-[38px] px-2.5 flex items-center gap-1.5 rounded-full border transition-all whitespace-nowrap shrink-0 ${
+                isConnected
+                  ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-orange-500/10 border-orange-500/25 text-orange-600 dark:text-orange-400 hover:bg-orange-500/15'
+              }`}
+              title="Bouclier & débit en temps réel"
+              aria-label="Notification bouclier et débit en temps réel"
             >
-              <Info size={18} />
+              <ShieldCheck size={17} className={isConnected ? 'text-emerald-500' : 'text-orange-500'} />
+              <span className="font-mono text-[10.5px] font-bold tabular-nums leading-none">
+                {isConnected
+                  ? `↓${formatSpeed(downloadSpeed)} ↑${formatSpeed(uploadSpeed)}`
+                  : statusText}
+              </span>
+              {unreadCount > 0 && (
+                <span className="w-4 h-4 bg-orange-500 text-white text-[9.5px] font-bold rounded-full flex items-center justify-center tabular-nums">
+                  {unreadCount}
+                </span>
+              )}
             </button>
             <button
               onClick={() => setActiveTab('dashboard')}
-              className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg pr-2"
+              className="flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg pr-1"
             >
-              <RoundAppLogo size={32} isConnected={isConnected} />
-              <span className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+              <RoundAppLogo size={30} isConnected={isConnected} />
+              <span className="hidden sm:inline text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
                 Orange VPN
               </span>
             </button>
@@ -1438,6 +1679,15 @@ export default function App() {
 
           {/* Zone 3: Action Cluster */}
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={() => setShowWelcomeModal(true)}
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors"
+              title="À propos"
+              aria-label="À propos"
+            >
+              <Info size={18} />
+            </button>
+
             <button
               onClick={() => {
                 setShowNotificationDrawer(true);
@@ -1542,12 +1792,16 @@ export default function App() {
 
           <div className="flex items-center gap-2.5 self-start sm:self-center">
             <button
-              onClick={() => setIsDark((d) => !d)}
-              className="min-h-[40px] px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161F] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1A1E29] text-xs font-medium flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
-              title={isDark ? 'Passer au thème clair' : 'Passer au thème sombre'}
+              onClick={() => setThemeMode((m) => (m === 'white' ? 'blue' : 'white'))}
+              className="min-h-[40px] px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161F] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1A1E29] text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+              title={isBlue ? 'Passer au thème Blanc' : 'Passer au thème Bleu'}
             >
-              {isDark ? <Sun size={15} className="text-orange-400" /> : <Moon size={15} className="text-slate-600" />}
-              <span>{isDark ? 'Mode clair' : 'Mode sombre'}</span>
+              {isBlue ? (
+                <Sun size={15} className="text-sky-400" />
+              ) : (
+                <Droplet size={15} className="text-blue-600" />
+              )}
+              <span>{isBlue ? 'Thème Blanc' : 'Thème Bleu'}</span>
             </button>
             {activeTab === 'panel' ? (
               <button
@@ -1586,14 +1840,14 @@ export default function App() {
         {/* TAB 1: PREMIUM CLIENT APP DASHBOARD                          */}
         {/* ============================================================ */}
         {activeTab === 'dashboard' && (
-          <div className="space-y-6">
-            {/* HERO CONNECTION STAGE: Full-width ultra-fine graph passing right through the center of the round logo power button */}
-            <section className="relative rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 overflow-hidden pt-5 pb-7 shadow-sm">
+          <div className="space-y-5">
+            {/* HERO CONNECTION STAGE */}
+            <section className="relative rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 overflow-hidden pt-5 pb-6 shadow-sm">
               {/* Top Minimal Status Bar */}
               <div className="px-6 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 text-xs tabular-nums">
                   <span
-                    className={`text-sm font-bold ${
+                    className={`text-sm font-bold inline-flex items-center gap-1.5 ${
                       isConnected
                         ? 'text-emerald-600 dark:text-emerald-400'
                         : isConnecting
@@ -1601,6 +1855,7 @@ export default function App() {
                         : 'text-slate-700 dark:text-slate-200'
                     }`}
                   >
+                    <Shield size={14} />
                     {statusText}
                   </span>
                   {isConnected && (
@@ -1620,11 +1875,11 @@ export default function App() {
                 <div className="flex items-center gap-4 text-xs font-mono tabular-nums">
                   <span className="inline-flex items-center gap-1 text-orange-600 dark:text-orange-400 font-semibold">
                     <ArrowUp size={13} />
-                    {uploadSpeed.toFixed(1)} KB/s
+                    {formatSpeed(uploadSpeed)}
                   </span>
                   <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
                     <ArrowDown size={13} />
-                    {downloadSpeed.toFixed(1)} KB/s
+                    {formatSpeed(downloadSpeed)}
                   </span>
                   {isConnected && (
                     <button
@@ -1640,25 +1895,16 @@ export default function App() {
                 </div>
               </div>
 
-              {/* FULL-WIDTH CENTER GRAPH + ROUND APP LOGO START BUTTON */}
-              <div className="relative mt-4 w-full h-60 flex items-center justify-center">
-                {/* Thin live wave graph running edge-to-edge behind the exact vertical center of the power button */}
-                <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-36">
-                  <TrafficChart
-                    uploadSeries={uploadSeries}
-                    downloadSeries={downloadSeries}
-                    isConnected={isConnected}
-                  />
-                </div>
-
+              {/* ROUND APP LOGO START BUTTON */}
+              <div className="relative mt-4 w-full h-52 flex items-center justify-center">
                 {/* Soft Ambient Halo */}
                 <div
                   className={`absolute rounded-full pointer-events-none transition-all duration-300 ${
                     isConnected
-                      ? 'w-56 h-56 bg-emerald-500/10'
+                      ? 'w-52 h-52 bg-emerald-500/12'
                       : isConnecting
-                      ? 'w-52 h-52 bg-orange-500/12'
-                      : 'w-48 h-48 bg-orange-500/6'
+                      ? 'w-48 h-48 bg-orange-500/12'
+                      : 'w-44 h-44 bg-orange-500/7'
                   }`}
                 />
 
@@ -1686,7 +1932,7 @@ export default function App() {
                 <button
                   onClick={toggleConnection}
                   aria-label={isConnected ? 'Déconnecter le VPN' : 'Connecter le VPN'}
-                  className={`relative z-10 w-44 h-44 rounded-full p-2 bg-white dark:bg-[#13161F] flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-500/40 active:scale-[0.96] ${
+                  className={`relative z-10 w-40 h-40 rounded-full p-2 bg-white dark:bg-[#13161F] flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-500/40 active:scale-[0.96] ${
                     isConnected
                       ? 'border-2 border-emerald-500 shadow-[0_14px_44px_rgba(16,185,129,0.28)]'
                       : isConnecting
@@ -1695,8 +1941,7 @@ export default function App() {
                   }`}
                 >
                   <div className="relative w-full h-full rounded-full overflow-hidden">
-                    <RoundAppLogo size={156} isConnected={isConnected} className="w-full h-full" />
-                    {/* Subtle state tint ring when connected */}
+                    <RoundAppLogo size={144} isConnected={isConnected} className="w-full h-full" />
                     <div
                       className={`absolute inset-0 rounded-full transition-opacity duration-200 ${
                         isConnected
@@ -1709,7 +1954,7 @@ export default function App() {
               </div>
 
               {/* Clean Subtitle Under Button */}
-              <div className="px-6 mt-2 text-center space-y-1">
+              <div className="px-6 mt-1 text-center space-y-1">
                 <p
                   className={`text-sm font-bold ${
                     isConnected
@@ -1720,23 +1965,32 @@ export default function App() {
                   }`}
                 >
                   {isConnected
-                    ? `Protégé · ${config?.host || 'Serveur Orange VPN'}`
+                    ? `Tunnel sécurisé actif · ${formatDuration(sessionSeconds)}`
                     : isConnecting
                     ? 'Négociation du tunnel sécurisé...'
                     : config
-                    ? `Appuyez sur le logo pour connecter « ${config.name} »`
+                    ? 'Appuyez sur le logo pour vous connecter'
                     : 'Appuyez sur le logo après activation par l’administrateur'}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Graphique temps réel · Vert : Download · Orange : Upload
                 </p>
               </div>
             </section>
 
-            {/* LOWER 2-COLUMN BALANCED GRID: Circular Quota Ring + Auto-Config & Protocol */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            {/* REAL LIVE TELEMETRY GRAPH CARD */}
+            <section className="rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-5 sm:p-6 shadow-sm">
+              <TrafficChart
+                uploadSeries={uploadSeries}
+                downloadSeries={downloadSeries}
+                uploadSpeed={uploadSpeed}
+                downloadSpeed={downloadSpeed}
+                isConnected={isConnected}
+                isBlue={isBlue}
+              />
+            </section>
+
+            {/* COMPACT LOWER GRID: Circular Quota Ring + Protocol Selector (Profile/Host/SNI removed after activation) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
               {/* LEFT: PURE CIRCULAR CONSUMPTION GAUGE */}
-              <div className="lg:col-span-5 rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-6 shadow-sm flex flex-col justify-between gap-5">
+              <div className={`${config ? 'lg:col-span-7' : 'lg:col-span-5'} rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4`}>
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                     Consommation du forfait
@@ -1749,16 +2003,16 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-6 my-auto">
+                <div className="flex flex-col sm:flex-row items-center gap-6 my-auto">
                   <CircularQuotaRing
                     percentage={usagePercentage}
                     usedLabel={formatBytes(totalTrafficBytes)}
                     subLabel={`${usagePercentage}% utilisé`}
-                    size={152}
+                    size={140}
                     strokeWidth={9}
                   />
 
-                  <div className="flex-1 w-full space-y-2.5 text-xs tabular-nums">
+                  <div className="flex-1 w-full space-y-2 text-xs tabular-nums">
                     <div>
                       <span className="text-slate-500 dark:text-slate-400 block">
                         Volume restant
@@ -1767,17 +2021,11 @@ export default function App() {
                         {remainingMb < 1024 ? `${Math.round(remainingMb)} MB` : `${remainingGb} Go`}
                       </span>
                     </div>
-                    <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
                       <div className="flex justify-between">
                         <span className="text-slate-500 dark:text-slate-400">Forfait total</span>
                         <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
                           {formatQuotaLabel(totalQuotaGb)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500 dark:text-slate-400">Restant (Mo)</span>
-                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                          {Math.round(remainingMb)} Mo
                         </span>
                       </div>
                       <div className="flex justify-between">
@@ -1787,16 +2035,12 @@ export default function App() {
                         </span>
                       </div>
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                      Alerte automatique tous les 200 Mo consommés.
-                    </p>
                   </div>
                 </div>
               </div>
 
-              {/* RIGHT: PROTOCOL SELECTOR & AUTO-CONFIGURATION */}
-              <div className="lg:col-span-7 rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-6 shadow-sm flex flex-col justify-between gap-5">
-                {/* Protocol Selector */}
+              {/* RIGHT: PROTOCOL SELECTOR (+ Activation ID ONLY when NOT yet activated) */}
+              <div className={`${config ? 'lg:col-span-5' : 'lg:col-span-7'} rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-5 sm:p-6 shadow-sm flex flex-col justify-center gap-4`}>
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -1810,7 +2054,7 @@ export default function App() {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#0E1118] border border-slate-200/70 dark:border-slate-800">
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#0E1118] border border-slate-200/70 dark:border-slate-800">
                     {['VLESS / VMess', 'Trojan', 'UDP', 'SlowDNS'].map((item) => {
                       const selected = mode === item;
                       return (
@@ -1834,97 +2078,46 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Activation Status Section (managed exclusively by Admin Panel) */}
-                <div className="pt-4 border-t border-slate-100 dark:border-slate-800/80 space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck size={15} className="text-orange-500" />
-                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                        Activation du compte
-                      </h2>
-                    </div>
-                    <span
-                      className={`text-xs font-semibold ${
-                        panelSyncStatus === 'suspended'
-                          ? 'text-red-500'
-                          : config
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-orange-600 dark:text-orange-400'
-                      }`}
-                    >
-                      {panelSyncStatus === 'suspended'
-                        ? 'Suspendu'
-                        : config
-                        ? 'Activé'
-                        : 'En attente'}
-                    </span>
-                  </div>
-
-                  {!config ? (
-                    <div className="space-y-3">
-                      <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 p-4 text-center space-y-2">
-                        <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                          Votre ID appareil
-                        </span>
-                        <div className="font-mono text-lg font-extrabold text-orange-500 tracking-wider select-all">
-                          {installationId}
-                        </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                          Veuillez envoyer votre ID à l'administrateur pour l'activation.
-                        </p>
+                {/* Only show ID Activation block BEFORE activation */}
+                {!config && (
+                  <div className="pt-4 border-t border-slate-100 dark:border-slate-800/80 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck size={15} className="text-orange-500" />
+                        <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                          Activation du compte
+                        </h2>
                       </div>
-
-                      <button
-                        onClick={copyAppId}
-                        className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                      <span
+                        className={`text-xs font-semibold ${
+                          panelSyncStatus === 'suspended' ? 'text-red-500' : 'text-orange-600 dark:text-orange-400'
+                        }`}
                       >
-                        {copiedId ? <Check size={15} /> : <Copy size={15} />}
-                        <span>{copiedId ? 'ID copié !' : 'Copier mon ID pour l’administrateur'}</span>
-                      </button>
+                        {panelSyncStatus === 'suspended' ? 'Suspendu' : 'En attente'}
+                      </span>
                     </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 divide-y divide-slate-200/60 dark:divide-slate-800/70 text-xs">
-                        <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
-                          <span className="text-slate-500 dark:text-slate-400">Profil</span>
-                          <span className="font-semibold text-slate-900 dark:text-white truncate">{config.name}</span>
-                        </div>
-                        <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
-                          <span className="text-slate-500 dark:text-slate-400">Gestion</span>
-                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">Panel administrateur</span>
-                        </div>
-                        <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
-                          <span className="text-slate-500 dark:text-slate-400">Host</span>
-                          <span className="font-mono font-semibold text-orange-600 dark:text-orange-400 truncate">
-                            {config.host}
-                          </span>
-                        </div>
-                        {!config.isLocked && config.sni && (
-                          <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
-                            <span className="text-slate-500 dark:text-slate-400">SNI</span>
-                            <span className="font-mono text-slate-700 dark:text-slate-300 truncate">
-                              {config.sni}
-                            </span>
-                          </div>
-                        )}
-                        <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
-                          <span className="text-slate-500 dark:text-slate-400">Serveur</span>
-                          <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
-                            {config.server}:{config.port}
-                          </span>
-                        </div>
-                        {!config.isLocked && config.path && (
-                          <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
-                            <span className="text-slate-500 dark:text-slate-400">Transport / Path</span>
-                            <span className="font-mono text-slate-700 dark:text-slate-300 truncate">
-                              {(config.transport || 'ws').toUpperCase()} · {config.path}
-                            </span>
-                          </div>
-                        )}
+
+                    <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 p-4 text-center space-y-1.5">
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                        Votre ID appareil
+                      </span>
+                      <div className="font-mono text-lg font-extrabold text-orange-500 tracking-wider select-all">
+                        {installationId}
                       </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                        Veuillez envoyer votre ID à l'administrateur pour l'activation.
+                      </p>
                     </div>
-                  )}
-                </div>
+
+                    <button
+                      onClick={copyAppId}
+                      className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                    >
+                      {copiedId ? <Check size={15} /> : <Copy size={15} />}
+                      <span>{copiedId ? 'ID copié !' : 'Copier mon ID pour l’administrateur'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -2111,67 +2304,170 @@ export default function App() {
         {/* TAB 3: TERMINAL LOGS                                         */}
         {/* ============================================================ */}
         {activeTab === 'logs' && (
-          <section className="max-w-4xl mx-auto rounded-2xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-6 shadow-sm space-y-4">
+          <section className="max-w-4xl mx-auto rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-5 sm:p-6 shadow-sm space-y-4">
+            {/* Header + Action Buttons */}
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800/80">
-              <div className="flex items-center gap-2">
-                <Terminal size={18} className="text-orange-500" />
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                  Journal d’événements Xray
-                </h2>
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-orange-500/10 border border-orange-500/25 flex items-center justify-center">
+                  <Terminal size={18} className="text-orange-500" />
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-tight">
+                    Journal d’événements Xray
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Suivi en direct des connexions, alertes et événements système
+                  </p>
+                </div>
               </div>
 
               <div className="flex items-center gap-2">
-                <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800">
-                  {[
-                    { id: 'all', label: 'Tous' },
-                    { id: 'tunnel', label: 'Tunnel' },
-                    { id: 'alerts', label: 'Alertes' },
-                  ].map((f) => (
-                    <button
-                      key={f.id}
-                      onClick={() => setLogFilter(f.id as 'all' | 'alerts' | 'tunnel')}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                        logFilter === f.id
-                          ? 'bg-white dark:bg-[#1E2432] text-slate-900 dark:text-white shadow-sm'
-                          : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-
                 <button
-                  onClick={() => setLogs([])}
-                  className="min-h-[34px] px-3 rounded-lg bg-red-500/10 hover:bg-red-500/15 text-red-600 dark:text-red-400 text-xs font-semibold transition-colors"
+                  onClick={() => {
+                    navigator.clipboard.writeText(filteredLogs.join('\n')).catch(() => {});
+                    setCopiedLogs(true);
+                    setTimeout(() => setCopiedLogs(false), 1800);
+                    showToast('Journaux copiés dans le presse-papier.');
+                  }}
+                  disabled={filteredLogs.length === 0}
+                  className="min-h-[36px] px-3 rounded-xl bg-slate-100 dark:bg-[#1A1E29] hover:bg-slate-200 dark:hover:bg-[#232838] text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-40"
                 >
-                  Vider
+                  {copiedLogs ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
+                  <span>{copiedLogs ? 'Copié' : 'Copier'}</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setLogs([]);
+                    showToast('Journal vidé.');
+                  }}
+                  disabled={logs.length === 0}
+                  className="min-h-[36px] px-3 rounded-xl bg-red-500/10 hover:bg-red-500/15 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-40"
+                >
+                  <Trash2 size={14} />
+                  <span>Vider</span>
                 </button>
               </div>
             </div>
 
-            <div className="h-80 overflow-y-auto rounded-xl bg-slate-950 p-3.5 font-mono text-[10px] leading-snug space-y-1.5 border border-slate-800">
+            {/* Compact Stats Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
+              <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 px-3 py-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">Total</div>
+                <div className="font-mono text-base font-extrabold text-slate-900 dark:text-white">{logStats.total}</div>
+              </div>
+              <div className="rounded-xl bg-emerald-500/5 border border-emerald-500/20 px-3 py-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-emerald-600 dark:text-emerald-400 font-semibold">Succès</div>
+                <div className="font-mono text-base font-extrabold text-emerald-600 dark:text-emerald-400">{logStats.success}</div>
+              </div>
+              <div className="rounded-xl bg-blue-500/5 border border-blue-500/20 px-3 py-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-blue-600 dark:text-blue-400 font-semibold">Tunnel</div>
+                <div className="font-mono text-base font-extrabold text-blue-600 dark:text-blue-400">{logStats.tunnel}</div>
+              </div>
+              <div className="rounded-xl bg-amber-500/5 border border-amber-500/25 px-3 py-2.5">
+                <div className="text-[10px] uppercase tracking-wider text-amber-600 dark:text-amber-400 font-semibold">Alertes</div>
+                <div className="font-mono text-base font-extrabold text-amber-600 dark:text-amber-400">{logStats.alerts}</div>
+              </div>
+            </div>
+
+            {/* Search & Filter Row */}
+            <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+              <div className="relative flex-1">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={logSearch}
+                  onChange={(e) => setLogSearch(e.target.value)}
+                  placeholder="Rechercher dans les logs..."
+                  className="w-full min-h-[38px] pl-9 pr-8 rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:border-orange-500 focus:outline-none"
+                />
+                {logSearch && (
+                  <button
+                    onClick={() => setLogSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                    aria-label="Effacer la recherche"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 overflow-x-auto">
+                {[
+                  { id: 'all', label: `Tous (${logStats.total})` },
+                  { id: 'success', label: `Succès (${logStats.success})` },
+                  { id: 'tunnel', label: `Tunnel (${logStats.tunnel})` },
+                  { id: 'alerts', label: `Alertes (${logStats.alerts})` },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => setLogFilter(f.id as 'all' | 'success' | 'alerts' | 'tunnel')}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                      logFilter === f.id
+                        ? 'bg-white dark:bg-[#1E2432] text-orange-600 dark:text-orange-400 shadow-sm'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Structured Log Viewer */}
+            <div className="h-[340px] overflow-y-auto rounded-2xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 divide-y divide-slate-200/60 dark:divide-slate-800/70 font-mono">
               {filteredLogs.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-slate-500">
-                  Aucun événement enregistré pour ce filtre.
+                <div className="h-full flex flex-col items-center justify-center gap-2 text-slate-400 text-xs px-4 text-center">
+                  <Terminal size={28} className="opacity-40" />
+                  <span>Aucun événement ne correspond à votre filtre.</span>
                 </div>
               ) : (
-                filteredLogs.map((log, i) => (
-                  <div
-                    key={i}
-                    className={
-                      log.includes('succès') || log.includes('établi') || log.includes('activé')
-                        ? 'text-emerald-400'
-                        : log.includes('invalide') || log.includes('Erreur') || log.includes('Alerte')
-                        ? 'text-amber-400'
-                        : log.includes('Orange') || log.includes('Diffusion') || log.includes('Protocole')
-                        ? 'text-orange-400'
-                        : 'text-slate-400'
-                    }
-                  >
-                    {log}
-                  </div>
-                ))
+                filteredLogs.map((log, i) => {
+                  const match = log.match(/^\[([^\]]+)\]\s*(.*)$/);
+                  const time = match ? match[1] : '';
+                  const msg = match ? match[2] : log;
+                  const kind = classifyLog(log);
+                  const badgeStyle =
+                    kind === 'success'
+                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border-emerald-500/25'
+                      : kind === 'error'
+                      ? 'bg-red-500/12 text-red-700 dark:text-red-400 border-red-500/25'
+                      : kind === 'alert'
+                      ? 'bg-amber-500/12 text-amber-700 dark:text-amber-400 border-amber-500/25'
+                      : kind === 'tunnel'
+                      ? 'bg-blue-500/12 text-blue-700 dark:text-blue-300 border-blue-500/25'
+                      : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300/60 dark:border-slate-700';
+                  const label =
+                    kind === 'success'
+                      ? 'OK'
+                      : kind === 'error'
+                      ? 'ERR'
+                      : kind === 'alert'
+                      ? 'ALERTE'
+                      : kind === 'tunnel'
+                      ? 'TUNNEL'
+                      : 'INFO';
+
+                  return (
+                    <div
+                      key={i}
+                      className="flex items-start gap-2.5 px-3.5 py-2.5 text-[11px] leading-relaxed hover:bg-slate-100/80 dark:hover:bg-[#1A1E29]/60 transition-colors"
+                    >
+                      {time && (
+                        <span className="text-slate-400 tabular-nums shrink-0 pt-0.5">
+                          {time}
+                        </span>
+                      )}
+                      <span
+                        className={`shrink-0 px-1.5 py-0.5 rounded border text-[9px] font-bold tracking-wider ${badgeStyle}`}
+                      >
+                        {label}
+                      </span>
+                      <span className="text-slate-800 dark:text-slate-200 break-words flex-1">
+                        {msg}
+                      </span>
+                    </div>
+                  );
+                })
               )}
             </div>
           </section>
@@ -3062,6 +3358,39 @@ export default function App() {
               />
             </div>
 
+            {/* Theme Picker: ONLY Blanc & Bleu */}
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 space-y-2.5">
+              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Apparence (Thème)
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setThemeMode('white')}
+                  className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all ${
+                    themeMode === 'white'
+                      ? 'bg-white border-orange-500 text-orange-600 shadow-sm ring-2 ring-orange-500/20'
+                      : 'bg-white/70 dark:bg-[#13161F] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Sun size={15} />
+                  <span>Thème Blanc</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setThemeMode('blue')}
+                  className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all ${
+                    themeMode === 'blue'
+                      ? 'bg-[#12336B] border-sky-400 text-white shadow-sm ring-2 ring-sky-400/25'
+                      : 'bg-blue-50 dark:bg-[#13161F] border-blue-200 dark:border-slate-700 text-blue-700 dark:text-slate-300'
+                  }`}
+                >
+                  <Droplet size={15} />
+                  <span>Thème Bleu</span>
+                </button>
+              </div>
+            </div>
+
             {/* Device ID */}
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
               <div>
@@ -3080,19 +3409,6 @@ export default function App() {
                 <span>{copiedId ? 'Copié' : 'Copier'}</span>
               </button>
             </div>
-
-            <button
-              onClick={() => {
-                setTotalTrafficBytes(0);
-                setLastMilestone200Mb(0);
-                localStorage.setItem('orange_traffic_bytes', '0');
-                localStorage.setItem('orange_last_milestone_200mb', '0');
-                showToast('Compteur de données réinitialisé à 0.');
-              }}
-              className="w-full min-h-[42px] bg-slate-100 dark:bg-[#1A1E29] hover:bg-slate-200 dark:hover:bg-[#232838] text-slate-700 dark:text-slate-300 font-semibold text-xs rounded-xl transition-colors"
-            >
-              Réinitialiser le compteur de données
-            </button>
           </div>
         </div>
       )}

@@ -35,7 +35,7 @@ Future<void> _initNotifications() async {
   }
 
   const AndroidInitializationSettings androidInit =
-      AndroidInitializationSettings('@mipmap/ic_launcher');
+      AndroidInitializationSettings('ic_stat_shield');
   const DarwinInitializationSettings iosInit = DarwinInitializationSettings();
   const InitializationSettings initSettings = InitializationSettings(
     android: androidInit,
@@ -78,7 +78,7 @@ Future<void> _initNotifications() async {
     },
   );
 
-  // Créer le canal avec importance MAX (obligatoire pour que les notifs restent)
+  // Créer le canal avec importance MAX (alertes expiration, quota, broadcast)
   final androidPlugin = flutterLocalNotificationsPlugin
       .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
@@ -92,6 +92,19 @@ Future<void> _initNotifications() async {
       playSound: true,
       enableVibration: true,
       showBadge: true,
+    ),
+  );
+
+  // Canal silencieux dédié au débit en temps réel (icône bouclier)
+  await androidPlugin?.createNotificationChannel(
+    const AndroidNotificationChannel(
+      'orange_vpn_live_speed',
+      'Débit Orange VPN en temps réel',
+      description: 'Affiche le débit Download/Upload en direct avec icône bouclier',
+      importance: Importance.low,
+      playSound: false,
+      enableVibration: false,
+      showBadge: false,
     ),
   );
 
@@ -191,7 +204,7 @@ class OrangeVpnApp extends StatefulWidget {
 }
 
 class _OrangeVpnAppState extends State<OrangeVpnApp> {
-  // 0 = thème noir (dark), 1 = thème clair (light)
+  // 0 = Thème Blanc (défaut), 1 = Thème Bleu
   int _themeMode = 0;
 
   @override
@@ -218,10 +231,10 @@ class _OrangeVpnAppState extends State<OrangeVpnApp> {
 
   @override
   Widget build(BuildContext context) {
-    final lightTheme = ThemeData(
+    final whiteTheme = ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
-      scaffoldBackgroundColor: const Color(0xFFF4F6F9),
+      scaffoldBackgroundColor: const Color(0xFFF4F7FB),
       colorScheme: ColorScheme.fromSeed(
         seedColor: const Color(0xFFFF7900),
         brightness: Brightness.light,
@@ -249,22 +262,22 @@ class _OrangeVpnAppState extends State<OrangeVpnApp> {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: const Color(0xFF13161F),
+        backgroundColor: const Color(0xFF0F254E),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         contentTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500),
       ),
     );
 
-    final darkTheme = ThemeData(
+    final blueTheme = ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      scaffoldBackgroundColor: const Color(0xFF0B0D12),
+      scaffoldBackgroundColor: const Color(0xFF091A38),
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFFFF7900),
+        seedColor: const Color(0xFF2563EB),
         brightness: Brightness.dark,
         primary: const Color(0xFFFF7900),
-        secondary: const Color(0xFF10B981),
-        surface: const Color(0xFF13161F),
+        secondary: const Color(0xFF38BDF8),
+        surface: const Color(0xFF0F254E),
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
@@ -273,23 +286,23 @@ class _OrangeVpnAppState extends State<OrangeVpnApp> {
         foregroundColor: Colors.white,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: const Color(0xFF13161F),
+        backgroundColor: const Color(0xFF0F254E),
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
-          side: const BorderSide(color: Color(0xFF242938)),
+          side: const BorderSide(color: Color(0xFF214482)),
         ),
       ),
       dividerTheme: const DividerThemeData(
-        color: Color(0xFF242938),
+        color: Color(0xFF214482),
         thickness: 0.7,
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: const Color(0xFF1A1E29),
+        backgroundColor: const Color(0xFF163266),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: Color(0xFF242938)),
+          side: const BorderSide(color: Color(0xFF2D59A8)),
         ),
         contentTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500),
       ),
@@ -299,9 +312,8 @@ class _OrangeVpnAppState extends State<OrangeVpnApp> {
       navigatorKey: navigatorKey,
       title: 'Orange VPN',
       debugShowCheckedModeBanner: false,
-      theme: lightTheme,
-      darkTheme: darkTheme,
-      themeMode: _themeMode == 1 ? ThemeMode.light : ThemeMode.dark,
+      theme: _themeMode == 1 ? blueTheme : whiteTheme,
+      themeMode: ThemeMode.light,
       home: HomeScreen(
         themeMode: _themeMode,
         onThemeChanged: _changeTheme,
@@ -543,17 +555,18 @@ class _HomeScreenState extends State<HomeScreen>
     [22, 6],  // 22:06
   ];
 
-  bool get isLight => widget.themeMode == 1;
+  bool get isBlue => widget.themeMode == 1;
+  bool get isLight => !isBlue;
 
-  // Professional Slate, Alabaster & Signature Orange Palette (60-30-10)
-  Color get bg => isLight ? const Color(0xFFF4F6F9) : const Color(0xFF0B0D12);
-  Color get card => isLight ? Colors.white : const Color(0xFF13161F);
-  Color get surface => isLight ? const Color(0xFFEEF1F6) : const Color(0xFF1A1E29);
-  Color get text => isLight ? const Color(0xFF0F172A) : Colors.white;
-  Color get text2 => isLight ? const Color(0xFF475569) : const Color(0xFFA1A1AA);
-  Color get text3 => isLight ? const Color(0xFF94A3B8) : const Color(0xFF71717A);
+  // Palette Thème Blanc & Thème Bleu Royal
+  Color get bg => isBlue ? const Color(0xFF091A38) : const Color(0xFFF4F7FB);
+  Color get card => isBlue ? const Color(0xFF0F254E) : Colors.white;
+  Color get surface => isBlue ? const Color(0xFF163266) : const Color(0xFFEEF2F7);
+  Color get text => isBlue ? Colors.white : const Color(0xFF0F172A);
+  Color get text2 => isBlue ? const Color(0xFF96B8EE) : const Color(0xFF475569);
+  Color get text3 => isBlue ? const Color(0xFF6B93D6) : const Color(0xFF94A3B8);
   Color get border =>
-      isLight ? const Color(0xFFE2E8F0) : const Color(0xFF242938);
+      isBlue ? const Color(0xFF214482) : const Color(0xFFE2E8F0);
   Color get orangeAccent => const Color(0xFFFF7900);
   Color get orangeGradientEnd => const Color(0xFFE05D00);
   Color get green => const Color(0xFF10B981);
@@ -588,6 +601,7 @@ class _HomeScreenState extends State<HomeScreen>
           connectionTime =
               "${d.inMinutes.toString().padLeft(2, '0')}:${(d.inSeconds % 60).toString().padLeft(2, '0')}";
         });
+        _updateLiveSpeedNotification();
       }
     });
 
@@ -607,8 +621,11 @@ class _HomeScreenState extends State<HomeScreen>
             lastDownSession = down;
             uploadTotal = up;
             downloadTotal = down;
-            addDataPoint(uploadPoints, uploadTotal / (1024.0 * 1024.0));
-            addDataPoint(downloadPoints, downloadTotal / (1024.0 * 1024.0));
+            // Courbe de vitesse en temps réel (KB/s) pour un vrai graphique dynamique
+            uploadPoints.add(currentUpSpeed);
+            if (uploadPoints.length > maxGraphPoints) uploadPoints.removeAt(0);
+            downloadPoints.add(currentDownSpeed);
+            if (downloadPoints.length > maxGraphPoints) downloadPoints.removeAt(0);
             saveTrafficData();
 
             // Accumuler la consommation pour le quota (ne se réinitialise pas au disconnect)
@@ -657,8 +674,7 @@ class _HomeScreenState extends State<HomeScreen>
             connectionTime = "00:00";
             _pulseController.stop();
             _rotateController.stop();
-            addDataPoint(uploadPoints, uploadTotal / (1024.0 * 1024.0));
-            addDataPoint(downloadPoints, downloadTotal / (1024.0 * 1024.0));
+            _cancelLiveSpeedNotification();
           }
         });
 
@@ -996,7 +1012,7 @@ class _HomeScreenState extends State<HomeScreen>
       importance: Importance.max,
       priority: Priority.max,
       showWhen: true,
-      icon: '@mipmap/ic_launcher',
+      icon: 'ic_stat_shield',
       color: const Color(0xFFFF7900),
       playSound: true,
       enableVibration: true,
@@ -1021,6 +1037,48 @@ class _HomeScreenState extends State<HomeScreen>
       details,
       payload: finalPayload,
     );
+  }
+
+  String _formatSpeedValue(double kbps) {
+    if (kbps >= 1024.0) {
+      return "${(kbps / 1024.0).toStringAsFixed(2)} MB/s";
+    }
+    return "${kbps.toStringAsFixed(kbps >= 100 ? 0 : 1)} KB/s";
+  }
+
+  /// Notification persistante avec icône bouclier et débit en temps réel
+  Future<void> _updateLiveSpeedNotification() async {
+    try {
+      final downStr = _formatSpeedValue(currentDownSpeed);
+      final upStr = _formatSpeedValue(currentUpSpeed);
+      final totalStr = formatBytes(uploadTotal + downloadTotal);
+      final androidDetails = AndroidNotificationDetails(
+        'orange_vpn_live_speed',
+        'Débit Orange VPN en temps réel',
+        channelDescription: 'Affiche le débit Download/Upload en direct avec icône bouclier',
+        importance: Importance.low,
+        priority: Priority.low,
+        ongoing: true,
+        autoCancel: false,
+        onlyAlertOnce: true,
+        showWhen: false,
+        icon: 'ic_stat_shield',
+        color: const Color(0xFFFF7900),
+        subText: totalStr,
+      );
+      await flutterLocalNotificationsPlugin.show(
+        100,
+        'Orange VPN • Protégé ($connectionTime)',
+        '↓ $downStr   ↑ $upStr',
+        NotificationDetails(android: androidDetails),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _cancelLiveSpeedNotification() async {
+    try {
+      await flutterLocalNotificationsPlugin.cancel(100);
+    } catch (_) {}
   }
 
   /// Polling du fichier broadcast.json sur GitHub
@@ -1536,7 +1594,7 @@ class _HomeScreenState extends State<HomeScreen>
       channelDescription: 'Notifications Orange VPN (expiration, quota, broadcast)',
       importance: Importance.max,
       priority: Priority.max,
-      icon: '@mipmap/ic_launcher',
+      icon: 'ic_stat_shield',
       color: const Color(0xFFFF7900),
       playSound: true,
       enableVibration: true,
@@ -3531,8 +3589,10 @@ class _HomeScreenState extends State<HomeScreen>
                     child: Column(
                       children: [
                         _buildQuotaAndTrafficSection(),
-                        const SizedBox(height: 16),
-                        _buildAutoConfigSection(),
+                        if (!hasConfig) ...[
+                          const SizedBox(height: 16),
+                          _buildAutoConfigSection(),
+                        ],
                         const SizedBox(height: 18),
                         // Indicateur discret de glissement vers les logs
                         Row(
@@ -3768,12 +3828,12 @@ class _HomeScreenState extends State<HomeScreen>
         const Spacer(),
         IconButton(
           icon: Icon(
-            isLight ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
-            color: text2,
+            isBlue ? Icons.wb_sunny_rounded : Icons.water_drop_rounded,
+            color: isBlue ? const Color(0xFF38BDF8) : const Color(0xFF2563EB),
             size: 20,
           ),
-          tooltip: isLight ? "Passer au thème noir" : "Passer au thème clair",
-          onPressed: () => widget.onThemeChanged(isLight ? 0 : 1),
+          tooltip: isBlue ? "Passer au thème Blanc" : "Passer au thème Bleu",
+          onPressed: () => widget.onThemeChanged(isBlue ? 0 : 1),
         ),
         IconButton(
           icon: Icon(Icons.settings_rounded, color: text2, size: 21),
@@ -3799,22 +3859,9 @@ class _HomeScreenState extends State<HomeScreen>
           color: card,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           onSelected: (v) {
-            if (v == 'sync') _syncFromVpsPanel(manual: true);
             if (v == 'whatsapp') _openWhatsAppGroup();
-            if (v == 'reset_app') _resetEntireApp();
           },
           itemBuilder: (_) => [
-            PopupMenuItem(
-              value: 'sync',
-              child: Row(
-                children: [
-                  Icon(Icons.sync_rounded, size: 18, color: orangeAccent),
-                  const SizedBox(width: 12),
-                  Text("Vérifier l'activation",
-                      style: TextStyle(color: text, fontSize: 13.5)),
-                ],
-              ),
-            ),
             PopupMenuItem(
               value: 'whatsapp',
               child: Row(
@@ -3823,18 +3870,6 @@ class _HomeScreenState extends State<HomeScreen>
                   const SizedBox(width: 12),
                   Text("Rejoindre le groupe WhatsApp",
                       style: TextStyle(color: text, fontSize: 13.5)),
-                ],
-              ),
-            ),
-            const PopupMenuDivider(),
-            PopupMenuItem(
-              value: 'reset_app',
-              child: Row(
-                children: [
-                  Icon(Icons.restart_alt_rounded, size: 18, color: red),
-                  const SizedBox(width: 12),
-                  Text("Réinitialiser l'application",
-                      style: TextStyle(color: red, fontSize: 13.5, fontWeight: FontWeight.w600)),
                 ],
               ),
             ),
@@ -4057,66 +4092,48 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// Centre de connexion premium : Bouton Start rond = Logo officiel de l'application
-  /// traversé de bord à bord par un graphique de débit très fin
+  /// Centre de connexion + Vrai graphique de débit en temps réel
   Widget _buildPowerButtonSection() {
     final bool isActive = estConnecte || enCours;
     final Color accentRing = estConnecte
         ? green
         : (enCours ? orangeAccent : orangeAccent.withOpacity(0.55));
+    final peakDown = downloadPoints.isEmpty ? 0.0 : downloadPoints.reduce(max);
+    final peakUp = uploadPoints.isEmpty ? 0.0 : uploadPoints.reduce(max);
 
     return Column(
       children: [
-        // Scène plein écran : Graphique fin traversant le milieu exact du bouton rond
+        // Bouton Start Rond = Logo officiel de l'application
         SizedBox(
           width: double.infinity,
-          height: 232,
+          height: 204,
           child: Stack(
             alignment: Alignment.center,
             children: [
-              // Graphique ultra-fin couvrant toute la largeur au milieu du bouton
-              Positioned(
-                left: 0,
-                right: 0,
-                height: 108,
-                child: CustomPaint(
-                  painter: _TrafficGraphPainter(
-                    uploadPoints: List.from(uploadPoints),
-                    downloadPoints: List.from(downloadPoints),
-                    upColor: orangeAccent,
-                    downColor: green,
-                    isLight: isLight,
-                    isActive: estConnecte,
-                  ),
-                ),
-              ),
-
               // Halo ambiant doux derrière le logo rond
               AnimatedContainer(
                 duration: const Duration(milliseconds: 320),
-                width: isActive ? 202 : 186,
-                height: isActive ? 202 : 186,
+                width: isActive ? 196 : 180,
+                height: isActive ? 196 : 180,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: estConnecte
-                      ? green.withOpacity(0.08)
+                      ? green.withOpacity(0.10)
                       : (enCours
-                          ? orangeAccent.withOpacity(0.09)
-                          : orangeAccent.withOpacity(0.04)),
+                          ? orangeAccent.withOpacity(0.10)
+                          : orangeAccent.withOpacity(0.05)),
                 ),
               ),
 
-              // Anneau fin de rotation pendant la connexion
               if (enCours)
                 RotationTransition(
                   turns: _rotateController,
                   child: CustomPaint(
-                    size: const Size(182, 182),
+                    size: const Size(176, 176),
                     painter: _ConnectingArcPainter(color: orangeAccent),
                   ),
                 ),
 
-              // Bouton Start Rond = Logo officiel de l'application (personnages supprimés)
               ScaleTransition(
                 scale: estConnecte
                     ? _pulseAnimation
@@ -4131,8 +4148,8 @@ class _HomeScreenState extends State<HomeScreen>
                     highlightColor: accentRing.withOpacity(0.10),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 280),
-                      width: 164,
-                      height: 164,
+                      width: 158,
+                      height: 158,
                       padding: const EdgeInsets.all(7),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
@@ -4146,7 +4163,7 @@ class _HomeScreenState extends State<HomeScreen>
                             color: estConnecte
                                 ? green.withOpacity(0.28)
                                 : orangeAccent.withOpacity(isActive ? 0.28 : 0.16),
-                            blurRadius: isActive ? 34 : 24,
+                            blurRadius: isActive ? 32 : 22,
                             spreadRadius: isActive ? 2 : 0,
                             offset: const Offset(0, 8),
                           ),
@@ -4168,17 +4185,16 @@ class _HomeScreenState extends State<HomeScreen>
                                     ),
                               child: Image.asset(
                                 'assets/logo_round.png',
-                                width: 150,
-                                height: 150,
+                                width: 144,
+                                height: 144,
                                 fit: BoxFit.cover,
                                 filterQuality: FilterQuality.high,
                               ),
                             ),
                           ),
-                          // Anneau intérieur ultra-fin blanc/émeraude pour finition horlogère
                           Container(
-                            width: 150,
-                            height: 150,
+                            width: 144,
+                            height: 144,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               border: Border.all(
@@ -4200,44 +4216,133 @@ class _HomeScreenState extends State<HomeScreen>
         ),
         const SizedBox(height: 6),
 
-        // Temps de session + état épuré (aucun pill flashy)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            children: [
-              Text(
-                estConnecte
-                    ? "Session active · $connectionTime"
-                    : enCours
-                        ? "Connexion au serveur..."
-                        : (_isPanelSuspended ? "Accès suspendu" : "Appuyez pour démarrer"),
-                style: TextStyle(
-                  color: _isPanelSuspended
-                      ? red
-                      : (estConnecte
-                          ? greenDark
-                          : (enCours ? orangeAccent : text)),
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.2,
-                  fontFamily: estConnecte ? 'monospace' : null,
+          child: Text(
+            estConnecte
+                ? "Session active · $connectionTime"
+                : enCours
+                    ? "Connexion au serveur..."
+                    : (_isPanelSuspended ? "Accès suspendu" : "Appuyez pour démarrer"),
+            style: TextStyle(
+              color: _isPanelSuspended
+                  ? red
+                  : (estConnecte
+                      ? green
+                      : (enCours ? orangeAccent : text)),
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.2,
+              fontFamily: estConnecte ? 'monospace' : null,
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // VRAI GRAPHIQUE DE DÉBIT TEMPS RÉEL (carte dédiée avec grille & axes)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: card,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: border),
+              boxShadow: isLight
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.03),
+                        blurRadius: 14,
+                        offset: const Offset(0, 5),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.show_chart_rounded, size: 17, color: estConnecte ? green : orangeAccent),
+                    const SizedBox(width: 7),
+                    Text(
+                      "Débit en temps réel",
+                      style: TextStyle(
+                        color: text,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      "↓ ${_formatSpeedValue(currentDownSpeed)}",
+                      style: TextStyle(
+                        color: green,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      "↑ ${_formatSpeedValue(currentUpSpeed)}",
+                      style: TextStyle(
+                        color: orangeAccent,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                estConnecte
-                    ? "Trafic chiffré via ${detectedHost.isNotEmpty ? detectedHost : 'Orange VPN'}"
-                    : enCours
-                        ? "Négociation TLS et routage Xray en cours"
-                        : "Upload (Orange) · Download (Vert)",
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: text3,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
+                const SizedBox(height: 12),
+                Container(
+                  height: 148,
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(6, 10, 8, 6),
+                  decoration: BoxDecoration(
+                    color: surface.withOpacity(isBlue ? 0.55 : 0.7),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: border),
+                  ),
+                  child: CustomPaint(
+                    painter: _TrafficGraphPainter(
+                      uploadPoints: List.from(uploadPoints),
+                      downloadPoints: List.from(downloadPoints),
+                      upColor: orangeAccent,
+                      downColor: green,
+                      isLight: isLight,
+                      isActive: estConnecte,
+                    ),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      "Pic ↓ ${_formatSpeedValue(peakDown)}",
+                      style: TextStyle(
+                        color: text2,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                    Text(
+                      "Pic ↑ ${_formatSpeedValue(peakUp)}",
+                      style: TextStyle(
+                        color: text2,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -4536,15 +4641,16 @@ class _SettingsPageState extends State<SettingsPage> {
   bool loadingApps = true;
   late int localThemeMode;
 
-  bool get isLight => localThemeMode == 1;
+  bool get isBlue => localThemeMode == 1;
+  bool get isLight => !isBlue;
 
-  Color get bg => isLight ? const Color(0xFFF4F6F9) : const Color(0xFF0B0D12);
-  Color get card => isLight ? Colors.white : const Color(0xFF13161F);
-  Color get surface => isLight ? const Color(0xFFEEF1F6) : const Color(0xFF1A1E29);
-  Color get text => isLight ? const Color(0xFF0F172A) : Colors.white;
-  Color get text2 => isLight ? const Color(0xFF475569) : const Color(0xFFA1A1AA);
+  Color get bg => isBlue ? const Color(0xFF091A38) : const Color(0xFFF4F7FB);
+  Color get card => isBlue ? const Color(0xFF0F254E) : Colors.white;
+  Color get surface => isBlue ? const Color(0xFF163266) : const Color(0xFFEEF2F7);
+  Color get text => isBlue ? Colors.white : const Color(0xFF0F172A);
+  Color get text2 => isBlue ? const Color(0xFF96B8EE) : const Color(0xFF475569);
   Color get border =>
-      isLight ? const Color(0xFFE2E8F0) : const Color(0xFF242938);
+      isBlue ? const Color(0xFF214482) : const Color(0xFFE2E8F0);
   Color get orangeAccent => const Color(0xFFFF7900);
 
   @override
@@ -4724,16 +4830,16 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 _themeTile(
                   0,
-                  Icons.dark_mode_rounded,
-                  "Thème Noir",
-                  "Noir obsidienne profond & Orange signature",
+                  Icons.wb_sunny_rounded,
+                  "Thème Blanc",
+                  "Blanc pur lumineux & Orange signature",
                 ),
                 Divider(height: 1, indent: 16, endIndent: 16, color: border),
                 _themeTile(
                   1,
-                  Icons.wb_sunny_rounded,
-                  "Thème Clair",
-                  "Blanc albâtre & Orange signature",
+                  Icons.water_drop_rounded,
+                  "Thème Bleu",
+                  "Bleu royal profond & accents bleu ciel",
                 ),
               ],
             ),
@@ -4810,34 +4916,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: 22),
 
-          _sectionTitle("MAINTENANCE", color: const Color(0xFFEF4444)),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: _clearAll,
-              icon: const Icon(Icons.restart_alt_rounded, size: 20),
-              label: const Text(
-                "Réinitialiser l'application",
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-              ),
-              style: OutlinedButton.styleFrom(
-                backgroundColor: const Color(0xFFEF4444).withOpacity(0.06),
-                foregroundColor: const Color(0xFFEF4444),
-                side: BorderSide(color: const Color(0xFFEF4444).withOpacity(0.45), width: 1.1),
-                padding: const EdgeInsets.symmetric(vertical: 15),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            "Supprime la configuration, les quotas consommés, le trafic et les préférences. L'ID appareil est conservé.",
-            style: TextStyle(fontSize: 11.5, color: text2, height: 1.4),
-          ),
-          const SizedBox(height: 32),
+          const SizedBox(height: 28),
 
           Center(
             child: Column(
@@ -4897,8 +4976,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-// ========== LOGS SCREEN ==========
-class LogsScreen extends StatelessWidget {
+// ========== LOGS SCREEN (AMÉLIORÉ) ==========
+class LogsScreen extends StatefulWidget {
   final List<String> logs;
   final VoidCallback onClear;
   final bool isLight;
@@ -4909,57 +4988,128 @@ class LogsScreen extends StatelessWidget {
     super.key,
     required this.logs,
     required this.onClear,
-    this.isLight = false,
+    this.isLight = true,
     this.embedded = false,
     this.onBack,
   });
 
-  Color get bg => isLight ? const Color(0xFFF4F6F9) : const Color(0xFF0B0D12);
-  Color get text => isLight ? const Color(0xFF0F172A) : Colors.white;
-  Color get text2 => isLight ? const Color(0xFF475569) : const Color(0xFFA1A1AA);
-  Color get border => isLight ? const Color(0xFFE2E8F0) : const Color(0xFF242938);
+  @override
+  State<LogsScreen> createState() => _LogsScreenState();
+}
 
-  Color _color(String log) {
-    if (log.contains("succès") ||
-        log.contains("établi") ||
-        log.contains("appliquée") ||
-        log.contains("validé") ||
-        log.contains("chargé")) {
-      return const Color(0xFF34D399);
-    }
+class _LogsScreenState extends State<LogsScreen> {
+  String _filter = 'all'; // all | success | tunnel | alerts
+  String _search = '';
+
+  bool get isBlue => !widget.isLight;
+  Color get bg => isBlue ? const Color(0xFF091A38) : const Color(0xFFF4F7FB);
+  Color get card => isBlue ? const Color(0xFF0F254E) : Colors.white;
+  Color get surface => isBlue ? const Color(0xFF163266) : const Color(0xFFEEF2F7);
+  Color get text => isBlue ? Colors.white : const Color(0xFF0F172A);
+  Color get text2 => isBlue ? const Color(0xFF96B8EE) : const Color(0xFF475569);
+  Color get border => isBlue ? const Color(0xFF214482) : const Color(0xFFE2E8F0);
+  Color get orangeAccent => const Color(0xFFFF7900);
+
+  String _classify(String log) {
     if (log.contains("Erreur") ||
         log.contains("Échec") ||
         log.contains("invalide") ||
         log.contains("refusée") ||
+        log.contains("suspendu") ||
         log.contains("non activé")) {
-      return const Color(0xFFF87171);
+      return 'error';
     }
-    if (log.contains("CONNEXION") ||
-        log.contains("Orange") ||
-        log.contains("VLESS")) {
-      return const Color(0xFFFF9A3C);
+    if (log.contains("⚠️") || log.contains("Alerte") || log.contains("Broadcast")) {
+      return 'alert';
     }
-    return const Color(0xFFCBD5E1);
+    if (log.contains("succès") ||
+        log.contains("établi") ||
+        log.contains("appliquée") ||
+        log.contains("validé") ||
+        log.contains("chargé") ||
+        log.contains("reçue")) {
+      return 'success';
+    }
+    if (log.contains("Tunnel") ||
+        log.contains("VLESS") ||
+        log.contains("CONNEXION") ||
+        log.contains("Protocole") ||
+        log.contains("Hotspot")) {
+      return 'tunnel';
+    }
+    return 'info';
+  }
+
+  Color _badgeColor(String kind) {
+    switch (kind) {
+      case 'success':
+        return const Color(0xFF10B981);
+      case 'error':
+        return const Color(0xFFEF4444);
+      case 'alert':
+        return const Color(0xFFF59E0B);
+      case 'tunnel':
+        return const Color(0xFF3B82F6);
+      default:
+        return isBlue ? const Color(0xFF96B8EE) : const Color(0xFF64748B);
+    }
+  }
+
+  String _badgeLabel(String kind) {
+    switch (kind) {
+      case 'success':
+        return 'OK';
+      case 'error':
+        return 'ERR';
+      case 'alert':
+        return 'ALERTE';
+      case 'tunnel':
+        return 'TUNNEL';
+      default:
+        return 'INFO';
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final allLogs = widget.logs.reversed.toList();
+    int successCount = 0;
+    int tunnelCount = 0;
+    int alertCount = 0;
+    for (final l in allLogs) {
+      final k = _classify(l);
+      if (k == 'success') successCount++;
+      else if (k == 'tunnel') tunnelCount++;
+      else if (k == 'alert' || k == 'error') alertCount++;
+    }
+
+    final filtered = allLogs.where((l) {
+      if (_search.isNotEmpty && !l.toLowerCase().contains(_search.toLowerCase())) {
+        return false;
+      }
+      if (_filter == 'all') return true;
+      final k = _classify(l);
+      if (_filter == 'success') return k == 'success';
+      if (_filter == 'tunnel') return k == 'tunnel';
+      return k == 'alert' || k == 'error';
+    }).toList();
+
     return Scaffold(
       backgroundColor: bg,
       appBar: AppBar(
-        automaticallyImplyLeading: !embedded,
-        leading: embedded && onBack != null
+        automaticallyImplyLeading: !widget.embedded,
+        leading: widget.embedded && widget.onBack != null
             ? IconButton(
                 icon: Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: text),
                 tooltip: "Retour",
-                onPressed: onBack,
+                onPressed: widget.onBack,
               )
             : null,
         title: Text(
-          "Logs Orange VPN",
+          "Journal Xray",
           style: TextStyle(
             color: text,
-            fontSize: 17,
+            fontSize: 18,
             fontWeight: FontWeight.w800,
             letterSpacing: -0.3,
           ),
@@ -4969,11 +5119,11 @@ class LogsScreen extends StatelessWidget {
         scrolledUnderElevation: 0,
         iconTheme: IconThemeData(color: text),
         actions: [
-          if (logs.isNotEmpty) ...[
+          if (widget.logs.isNotEmpty) ...[
             IconButton(
               tooltip: "Copier les logs",
               onPressed: () {
-                Clipboard.setData(ClipboardData(text: logs.join('\n')));
+                Clipboard.setData(ClipboardData(text: widget.logs.join('\n')));
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text("Logs copiés dans le presse-papier")),
                 );
@@ -4982,11 +5132,11 @@ class LogsScreen extends StatelessWidget {
             ),
             TextButton(
               onPressed: () {
-                onClear();
-                if (!embedded) Navigator.pop(context);
+                widget.onClear();
+                if (!widget.embedded) Navigator.pop(context);
               },
               child: const Text(
-                "Effacer",
+                "Vider",
                 style: TextStyle(
                   color: Color(0xFFEF4444),
                   fontSize: 12.5,
@@ -4999,105 +5149,232 @@ class LogsScreen extends StatelessWidget {
       ),
       body: Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
-        child: logs.isEmpty
-            ? Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        color: isLight ? Colors.white : const Color(0xFF13161F),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: border),
-                      ),
-                      child: Icon(Icons.terminal_rounded, color: text2, size: 24),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      "Aucun événement enregistré",
-                      style: TextStyle(
-                        color: text,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      "Les connexions et alertes apparaîtront ici.",
-                      style: TextStyle(color: text2, fontSize: 11.5),
-                    ),
-                  ],
+        child: Column(
+          children: [
+            // Barre de statistiques rapides
+            Row(
+              children: [
+                _statBox("Total", "${allLogs.length}", text),
+                const SizedBox(width: 8),
+                _statBox("Succès", "$successCount", const Color(0xFF10B981)),
+                const SizedBox(width: 8),
+                _statBox("Tunnel", "$tunnelCount", const Color(0xFF3B82F6)),
+                const SizedBox(width: 8),
+                _statBox("Alertes", "$alertCount", const Color(0xFFF59E0B)),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            // Champ de recherche
+            TextField(
+              style: TextStyle(color: text, fontSize: 12.5),
+              onChanged: (v) => setState(() => _search = v.trim()),
+              decoration: InputDecoration(
+                hintText: "Rechercher dans les événements...",
+                hintStyle: TextStyle(color: text2, fontSize: 12),
+                prefixIcon: Icon(Icons.search_rounded, size: 18, color: text2),
+                filled: true,
+                fillColor: card,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: border),
                 ),
-              )
-            : Container(
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0B0D12),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFF242938)),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: border),
                 ),
-                child: Column(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: Color(0xFF1E2433), width: 1),
-                        ),
-                      ),
-                      child: Row(
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: orangeAccent, width: 1.4),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+
+            // Filtres rapides
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _filterChip('all', "Tous (${allLogs.length})"),
+                  const SizedBox(width: 6),
+                  _filterChip('success', "Succès ($successCount)"),
+                  const SizedBox(width: 6),
+                  _filterChip('tunnel', "Tunnel ($tunnelCount)"),
+                  const SizedBox(width: 6),
+                  _filterChip('alerts', "Alertes ($alertCount)"),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // Liste structurée des logs
+            Expanded(
+              child: filtered.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          const OrangeShield(size: 16),
-                          const SizedBox(width: 8),
-                          const Text(
-                            "JOURNAL XRAY",
+                          Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(
+                              color: card,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: border),
+                            ),
+                            child: Icon(Icons.terminal_rounded, color: text2, size: 24),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            "Aucun événement enregistré",
                             style: TextStyle(
-                              color: Color(0xFF94A3B8),
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.0,
+                              color: text,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                          const Spacer(),
+                          const SizedBox(height: 4),
                           Text(
-                            "${logs.length} entrée${logs.length > 1 ? 's' : ''}",
-                            style: const TextStyle(
-                              color: Color(0xFF64748B),
-                              fontSize: 9.5,
-                              fontFamily: 'monospace',
-                            ),
+                            "Les connexions et alertes apparaîtront ici.",
+                            style: TextStyle(color: text2, fontSize: 11.5),
                           ),
                         ],
                       ),
-                    ),
-                    Expanded(
+                    )
+                  : Container(
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: card,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: border),
+                      ),
                       child: ListView.separated(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        itemCount: logs.length,
-                        separatorBuilder: (_, __) => const Divider(
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) => Divider(
                           height: 1,
-                          color: Color(0xFF181D29),
+                          color: border.withOpacity(0.55),
                         ),
-                        itemBuilder: (_, i) => Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 5),
-                          child: Text(
-                            logs[i],
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              height: 1.35,
-                              fontFamily: 'monospace',
-                              color: _color(logs[i]),
+                        itemBuilder: (_, i) {
+                          final raw = filtered[i];
+                          final match = RegExp(r'^\[([^\]]+)\]\s*(.*)$').firstMatch(raw);
+                          final time = match?.group(1) ?? '';
+                          final msg = match?.group(2) ?? raw;
+                          final kind = _classify(raw);
+                          final col = _badgeColor(kind);
+
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (time.isNotEmpty) ...[
+                                  Text(
+                                    time,
+                                    style: TextStyle(
+                                      color: text2,
+                                      fontSize: 10,
+                                      fontFamily: 'monospace',
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: col.withOpacity(0.14),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: col.withOpacity(0.35)),
+                                  ),
+                                  child: Text(
+                                    _badgeLabel(kind),
+                                    style: TextStyle(
+                                      color: col,
+                                      fontSize: 8.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.4,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    msg,
+                                    style: TextStyle(
+                                      color: text,
+                                      fontSize: 11,
+                                      height: 1.35,
+                                      fontFamily: 'monospace',
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                        ),
+                          );
+                        },
                       ),
                     ),
-                  ],
-                ),
-              ),
+            ),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _statBox(String label, String value, Color accent) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: card,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                color: text2,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              value,
+              style: TextStyle(
+                color: accent,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                fontFamily: 'monospace',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filterChip(String id, String label) {
+    final active = _filter == id;
+    return ChoiceChip(
+      label: Text(label),
+      selected: active,
+      onSelected: (_) => setState(() => _filter = id),
+      selectedColor: orangeAccent.withOpacity(0.16),
+      backgroundColor: card,
+      side: BorderSide(color: active ? orangeAccent : border),
+      labelStyle: TextStyle(
+        color: active ? orangeAccent : text2,
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+      ),
+      visualDensity: VisualDensity.compact,
     );
   }
 }
@@ -5133,13 +5410,13 @@ class _ExportPageState extends State<ExportPage> {
   String? generatedLink;
 
   bool get isLight => widget.isLight;
-  Color get bg => isLight ? const Color(0xFFF4F6F9) : const Color(0xFF0B0D12);
-  Color get card => isLight ? Colors.white : const Color(0xFF13161F);
-  Color get surface => isLight ? const Color(0xFFEEF1F6) : const Color(0xFF1A1E29);
-  Color get border => isLight ? const Color(0xFFE2E8F0) : const Color(0xFF242938);
+  Color get bg => isLight ? const Color(0xFFF4F7FB) : const Color(0xFF091A38);
+  Color get card => isLight ? Colors.white : const Color(0xFF0F254E);
+  Color get surface => isLight ? const Color(0xFFEEF2F7) : const Color(0xFF163266);
+  Color get border => isLight ? const Color(0xFFE2E8F0) : const Color(0xFF214482);
   Color get text => isLight ? const Color(0xFF0F172A) : Colors.white;
-  Color get text2 => isLight ? const Color(0xFF475569) : const Color(0xFFA1A1AA);
-  Color get text3 => isLight ? const Color(0xFF94A3B8) : const Color(0xFF71717A);
+  Color get text2 => isLight ? const Color(0xFF475569) : const Color(0xFF96B8EE);
+  Color get text3 => isLight ? const Color(0xFF94A3B8) : const Color(0xFF6B93D6);
   Color get orangeAccent => const Color(0xFFFF7900);
 
   void generateOrangeLink() {
@@ -5675,7 +5952,7 @@ class _ExportPageState extends State<ExportPage> {
   }
 }
 
-// ========== GRAPHIQUE DE TRAFIC ULTRA-FIN (CustomPainter) ==========
+// ========== VRAI GRAPHIQUE DE DÉBIT (CustomPainter avec grille & axes) ==========
 class _TrafficGraphPainter extends CustomPainter {
   final List<double> uploadPoints;
   final List<double> downloadPoints;
@@ -5689,67 +5966,94 @@ class _TrafficGraphPainter extends CustomPainter {
     required this.downloadPoints,
     required this.upColor,
     required this.downColor,
-    this.isLight = false,
+    this.isLight = true,
     this.isActive = false,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final midY = size.height / 2;
+    const double padLeft = 36;
+    const double padRight = 6;
+    const double padTop = 8;
+    const double padBottom = 18;
+    final double plotW = size.width - padLeft - padRight;
+    final double plotH = size.height - padTop - padBottom;
+    if (plotW <= 10 || plotH <= 10) return;
 
-    // Ligne horizontale centrale ultra-fine (repère visuel permanent)
-    final basePaint = Paint()
-      ..color = (isActive ? downColor : upColor).withOpacity(isLight ? 0.18 : 0.22)
-      ..strokeWidth = 1.0;
-    canvas.drawLine(Offset(0, midY), Offset(size.width, midY), basePaint);
-
-    final hasData =
-        uploadPoints.length >= 2 || downloadPoints.length >= 2;
-    if (!hasData) {
-      // Onde de veille très discrète pour un rendu premium même déconnecté
-      final idlePath = Path();
-      for (int i = 0; i <= 80; i++) {
-        final t = i / 80.0;
-        final x = t * size.width;
-        final y = midY + sin(t * pi * 4) * 3.5;
-        if (i == 0) {
-          idlePath.moveTo(x, y);
-        } else {
-          idlePath.lineTo(x, y);
-        }
-      }
-      final idlePaint = Paint()
-        ..color = upColor.withOpacity(0.28)
-        ..strokeWidth = 1.1
-        ..style = PaintingStyle.stroke;
-      canvas.drawPath(idlePath, idlePaint);
-      return;
-    }
-
-    final maxVal = [
+    final double rawPeak = [
       ...uploadPoints,
       ...downloadPoints,
-      0.01,
+      0.0,
     ].reduce((a, b) => a > b ? a : b);
 
-    void drawWave(List<double> points, Color color, {bool mirrorDown = false}) {
-      if (points.length < 2) return;
-      final stepX = size.width / (points.length - 1).clamp(1, 9999);
+    final double maxVal = max(60.0, (rawPeak * 1.18).ceilToDouble());
+    final gridColor = isLight
+        ? const Color(0xFF94A3B8).withOpacity(0.28)
+        : const Color(0xFF7DAFFF).withOpacity(0.18);
+    final labelColor = isLight ? const Color(0xFF64748B) : const Color(0xFF96B8EE);
+
+    // Grille horizontale + labels axe Y
+    const steps = 3;
+    for (int i = 0; i <= steps; i++) {
+      final frac = i / steps;
+      final y = padTop + plotH - frac * plotH;
+      final paint = Paint()
+        ..color = gridColor
+        ..strokeWidth = i == 0 ? 1.1 : 0.8;
+      canvas.drawLine(Offset(padLeft, y), Offset(size.width - padRight, y), paint);
+
+      final val = maxVal * frac;
+      final txt = val == 0
+          ? '0'
+          : (val >= 1024 ? '${(val / 1024).toStringAsFixed(1)}M' : '${val.round()}K');
+      final tp = TextPainter(
+        text: TextSpan(
+          text: txt,
+          style: TextStyle(color: labelColor, fontSize: 8.5, fontFamily: 'monospace'),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(padLeft - tp.width - 5, y - tp.height / 2));
+    }
+
+    // Labels axe X
+    for (final item in const [
+      (0.0, '-60s', TextAlign.left),
+      (0.5, '-30s', TextAlign.center),
+      (1.0, 'Live', TextAlign.right),
+    ]) {
+      final x = padLeft + plotW * item.$1;
+      final tp = TextPainter(
+        text: TextSpan(
+          text: item.$2,
+          style: TextStyle(color: labelColor, fontSize: 8.5, fontFamily: 'monospace'),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      double dx = x - tp.width / 2;
+      if (item.$3 == TextAlign.left) dx = padLeft;
+      if (item.$3 == TextAlign.right) dx = size.width - padRight - tp.width;
+      tp.paint(canvas, Offset(dx, padTop + plotH + 4));
+    }
+
+    void drawSeries(List<double> pts, Color color) {
+      final series = pts.length >= 2 ? pts : [0.0, 0.0];
+      final stepX = plotW / (series.length - 1).clamp(1, 9999);
+      final baseY = padTop + plotH;
+
       final linePath = Path();
       final fillPath = Path();
-
       final offsets = <Offset>[];
-      for (int i = 0; i < points.length; i++) {
-        final x = i * stepX;
-        final amp = (points[i] / maxVal) * (size.height * 0.42);
-        final y = mirrorDown ? (midY + amp) : (midY - amp);
+      for (int i = 0; i < series.length; i++) {
+        final x = padLeft + i * stepX;
+        final ratio = (series[i] / maxVal).clamp(0.0, 1.0);
+        final y = baseY - ratio * plotH;
         offsets.add(Offset(x, y));
       }
 
       linePath.moveTo(offsets.first.dx, offsets.first.dy);
-      fillPath.moveTo(offsets.first.dx, midY);
+      fillPath.moveTo(offsets.first.dx, baseY);
       fillPath.lineTo(offsets.first.dx, offsets.first.dy);
-
       for (int i = 0; i < offsets.length - 1; i++) {
         final p0 = offsets[i];
         final p1 = offsets[i + 1];
@@ -5757,39 +6061,46 @@ class _TrafficGraphPainter extends CustomPainter {
         linePath.cubicTo(cx, p0.dy, cx, p1.dy, p1.dx, p1.dy);
         fillPath.cubicTo(cx, p0.dy, cx, p1.dy, p1.dx, p1.dy);
       }
-
-      fillPath.lineTo(offsets.last.dx, midY);
+      fillPath.lineTo(offsets.last.dx, baseY);
       fillPath.close();
 
       final fillPaint = Paint()
         ..shader = LinearGradient(
-          begin: mirrorDown ? Alignment.bottomCenter : Alignment.topCenter,
-          end: Alignment.center,
-          colors: [
-            color.withOpacity(0.14),
-            color.withOpacity(0.0),
-          ],
-        ).createShader(Rect.fromLTWH(0, 0, size.width, size.height))
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [color.withOpacity(0.26), color.withOpacity(0.02)],
+        ).createShader(Rect.fromLTWH(padLeft, padTop, plotW, plotH))
         ..style = PaintingStyle.fill;
       canvas.drawPath(fillPath, fillPaint);
 
       final strokePaint = Paint()
-        ..color = color.withOpacity(0.88)
-        ..strokeWidth = 1.35
+        ..color = color
+        ..strokeWidth = 2.0
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round;
       canvas.drawPath(linePath, strokePaint);
+
+      if (isActive && offsets.isNotEmpty) {
+        final last = offsets.last;
+        canvas.drawCircle(last, 4.0, Paint()..color = color);
+        canvas.drawCircle(
+          last,
+          4.0,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4,
+        );
+      }
     }
 
-    drawWave(downloadPoints, downColor, mirrorDown: false);
-    drawWave(uploadPoints, upColor, mirrorDown: true);
+    drawSeries(downloadPoints, downColor);
+    drawSeries(uploadPoints, upColor);
   }
 
   @override
-  bool shouldRepaint(covariant _TrafficGraphPainter oldDelegate) {
-    return true;
-  }
+  bool shouldRepaint(covariant _TrafficGraphPainter oldDelegate) => true;
 }
 
 // ========== JAUGE CIRCULAIRE DE CONSOMMATION (CustomPainter) ==========
@@ -6052,13 +6363,13 @@ class _HotspotSharePageState extends State<HotspotSharePage> {
   bool _detectingIp = false;
 
   bool get isLight => widget.isLight;
-  Color get bg => isLight ? const Color(0xFFF4F6F9) : const Color(0xFF0B0D12);
-  Color get card => isLight ? Colors.white : const Color(0xFF13161F);
-  Color get surface => isLight ? const Color(0xFFEEF1F6) : const Color(0xFF1A1E29);
+  Color get bg => isLight ? const Color(0xFFF4F7FB) : const Color(0xFF091A38);
+  Color get card => isLight ? Colors.white : const Color(0xFF0F254E);
+  Color get surface => isLight ? const Color(0xFFEEF2F7) : const Color(0xFF163266);
   Color get text => isLight ? const Color(0xFF0F172A) : Colors.white;
-  Color get text2 => isLight ? const Color(0xFF475569) : const Color(0xFFA1A1AA);
-  Color get text3 => isLight ? const Color(0xFF94A3B8) : const Color(0xFF71717A);
-  Color get border => isLight ? const Color(0xFFE2E8F0) : const Color(0xFF242938);
+  Color get text2 => isLight ? const Color(0xFF475569) : const Color(0xFF96B8EE);
+  Color get text3 => isLight ? const Color(0xFF94A3B8) : const Color(0xFF6B93D6);
+  Color get border => isLight ? const Color(0xFFE2E8F0) : const Color(0xFF214482);
   Color get orangeAccent => const Color(0xFFFF7900);
   Color get green => const Color(0xFF10B981);
 
