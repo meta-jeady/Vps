@@ -49,6 +49,7 @@ import {
   DEFAULT_VLESS_TEMPLATE,
   extractHostFromVless,
   formatBytes,
+  isPlaceholderHost,
   isValidAppId,
   parseVlessUri,
 } from '../utils/vless';
@@ -221,9 +222,10 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
             setVlessTemplate(d.vlessTemplate);
           }
           if (typeof d.defaultHost === 'string' && d.defaultHost.trim()) {
-            setDefaultHost(d.defaultHost);
+            const cleanedRemoteHost = isPlaceholderHost(d.defaultHost) ? '' : d.defaultHost.trim();
+            setDefaultHost(cleanedRemoteHost);
             if (!hostTouchedManually) {
-              setClientHostInput(d.defaultHost);
+              setClientHostInput(cleanedRemoteHost);
             }
           }
           if (typeof d.defaultExpiryDays === 'number' && d.defaultExpiryDays > 0) {
@@ -335,8 +337,8 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
     const extractedFromTemplate = extractHostFromVless(trimmedTemplate);
     const trimmedHost = (defaultHost.trim() || extractedFromTemplate).trim();
 
-    if (!trimmedHost || trimmedHost.length > 255) {
-      onShowToast('Veuillez saisir un Host valide (1 à 255 caractères).');
+    if (!trimmedHost || trimmedHost.length > 255 || isPlaceholderHost(trimmedHost)) {
+      onShowToast('Veuillez saisir le vrai Host de votre serveur (pas un exemple ni un champ vide).');
       return;
     }
     if (!parseVlessUri(trimmedTemplate) || trimmedTemplate.length < 15) {
@@ -395,8 +397,8 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       setFormError('Le forfait doit être compris entre 1 MB et 100 000 Go.');
       return;
     }
-    if (!cleanHost || cleanHost.length > 255) {
-      setFormError('Veuillez définir un Host pour le tunnel VLESS.');
+    if (!cleanHost || cleanHost.length > 255 || isPlaceholderHost(cleanHost)) {
+      setFormError('Saisissez votre vrai Host WebSocket/CDN (ou utilisez le SNI si votre serveur l’accepte). Un Host vide ou fictif empêche Internet de passer dans l’APK.');
       return;
     }
 
@@ -1083,16 +1085,35 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Host par défaut (`host=...`)
-              </label>
+              <div className="flex items-center justify-between mb-1.5 gap-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Host par défaut (`host=...`)
+                </label>
+                {parsedPreview?.sni && defaultHost.trim() !== parsedPreview.sni && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDefaultHost(parsedPreview.sni);
+                      if (!hostTouchedManually) setClientHostInput(parsedPreview.sni);
+                    }}
+                    className="text-[10px] font-semibold text-orange-600 dark:text-orange-400 hover:underline"
+                  >
+                    Utiliser le SNI ({parsedPreview.sni})
+                  </button>
+                )}
+              </div>
               <input
                 type="text"
                 value={defaultHost}
                 onChange={(e) => setDefaultHost(e.target.value)}
                 placeholder={`Ex: ${DEFAULT_HOST_PLACEHOLDER}`}
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 text-sm font-mono font-bold text-orange-600 dark:text-orange-400 focus:border-orange-500 focus:outline-none"
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 text-sm font-mono font-bold text-orange-600 dark:text-orange-400 placeholder:text-slate-400 placeholder:font-normal focus:border-orange-500 focus:outline-none"
               />
+              {isPlaceholderHost(defaultHost) && (
+                <p className="mt-1.5 text-[11px] font-medium text-amber-600 dark:text-amber-400 leading-snug">
+                  Le paramètre <code>host=</code> est vide ou fictif : indiquez le vrai domaine WebSocket/Proxy de votre VPS, sinon l’APK affichera « Connecté » sans accès Internet.
+                </p>
+              )}
             </div>
 
             <div>
@@ -1110,6 +1131,11 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                     setDefaultHost(extracted);
                     if (!hostTouchedManually) {
                       setClientHostInput(extracted);
+                    }
+                  } else if (parseVlessUri(nextVal)) {
+                    setDefaultHost('');
+                    if (!hostTouchedManually) {
+                      setClientHostInput('');
                     }
                   }
                 }}
@@ -1144,7 +1170,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                     SNI: <strong className="text-slate-900 dark:text-slate-200">{parsedPreview.sni || '—'}</strong>
                   </span>
                   <span className="truncate">
-                    Host: <strong className="text-orange-600 dark:text-orange-400">{parsedPreview.host}</strong>
+                    Host: <strong className={isPlaceholderHost(defaultHost) ? 'text-amber-500' : 'text-orange-600 dark:text-orange-400'}>{parsedPreview.hostExplicit || 'VIDE (requis)'}</strong>
                   </span>
                   <span className="truncate">
                     Path: <strong className="text-slate-900 dark:text-slate-200">{parsedPreview.path}</strong>

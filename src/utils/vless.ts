@@ -3,6 +3,20 @@ export const DEFAULT_VLESS_TEMPLATE =
 
 export const DEFAULT_HOST_PLACEHOLDER = 'kcorp-deployer.ai.studio';
 
+const PLACEHOLDER_HOSTS = new Set([
+  'votre-host.domaine.com',
+  'mon host ici',
+  '{{host}}',
+]);
+
+export function isPlaceholderHost(host: string): boolean {
+  const normalized = (host || '').trim().toLowerCase();
+  if (!normalized) return true;
+  if (PLACEHOLDER_HOSTS.has(normalized)) return true;
+  if (normalized.includes('mon host ici') || normalized.includes('{{host}}')) return true;
+  return false;
+}
+
 export interface ParsedVlessUri {
   raw: string;
   uuid: string;
@@ -13,6 +27,7 @@ export interface ParsedVlessUri {
   sni: string;
   type: string;
   host: string;
+  hostExplicit: string;
   path: string;
   name: string;
   params: Record<string, string>;
@@ -126,6 +141,7 @@ export function parseVlessUri(rawUrl: string): ParsedVlessUri | null {
       sni,
       type,
       host,
+      hostExplicit: rawHostParam,
       path,
       name,
       params,
@@ -141,10 +157,8 @@ export function parseVlessUri(rawUrl: string): ParsedVlessUri | null {
 export function extractHostFromVless(template: string): string {
   const parsed = parseVlessUri(template);
   if (!parsed) return '';
-  const rawParam = parsed.params['host'] ? safeDecodeURIComponent(parsed.params['host']).trim() : '';
-  if (!rawParam) return '';
-  const lower = rawParam.toLowerCase();
-  if (lower.includes('mon host ici') || lower.includes('{{host}}')) return '';
+  const rawParam = parsed.hostExplicit;
+  if (!rawParam || isPlaceholderHost(rawParam)) return '';
   return rawParam;
 }
 

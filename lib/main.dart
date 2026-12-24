@@ -640,6 +640,7 @@ class _HomeScreenState extends State<HomeScreen>
               _pulseController.repeat(reverse: true);
               _rotateController.stop();
               showSnack("Connexion Orange VPN réussie avec succès 🛡️", greenDark);
+              _verifyTunnelConnectivity();
             }
           } else if (state == "CONNECTING") {
             statut = "CONNEXION...";
@@ -2204,27 +2205,64 @@ class _HomeScreenState extends State<HomeScreen>
       }
 
       final rawHostParam = params['host'] != null ? _normalizeUuid(params['host']!) : '';
+      final lowerHostParam = rawHostParam.toLowerCase();
+      final isPlaceholder = lowerHostParam == 'votre-host.domaine.com' ||
+          lowerHostParam.contains('mon host ici') ||
+          lowerHostParam.contains('{{host}}');
+      final cleanHostParam = isPlaceholder ? '' : rawHostParam;
       final sni = params['sni'] != null ? _normalizeUuid(params['sni']!) : '';
       final path = params['path'] != null ? _normalizeUuid(params['path']!) : '/';
       final type = (params['type'] ?? 'ws').toLowerCase();
       final security = (params['security'] ?? 'tls').toLowerCase();
       final encryption = (params['encryption'] ?? 'none').toLowerCase();
+      final flow = params['flow'] != null ? _normalizeUuid(params['flow']!) : '';
+      final fp = params['fp'] != null ? _normalizeUuid(params['fp']!) : '';
+      final alpn = params['alpn'] != null ? _normalizeUuid(params['alpn']!) : '';
+      final allowInsecure = params['allowinsecure'] == '1' ||
+          (params['allowinsecure'] ?? '').toLowerCase() == 'true';
       final name = rawHash.isNotEmpty ? _normalizeUuid(rawHash) : 'Orange VLESS Profil';
 
       return {
         'uuid': uuid,
         'server': server,
         'port': port,
-        'host': rawHostParam.isNotEmpty ? rawHostParam : (sni.isNotEmpty ? sni : server),
+        'host': cleanHostParam.isNotEmpty ? cleanHostParam : (sni.isNotEmpty ? sni : server),
+        'hostExplicit': cleanHostParam,
         'sni': sni,
         'path': path.isNotEmpty ? path : '/',
         'type': type,
         'security': security,
         'encryption': encryption,
+        'flow': flow,
+        'fp': fp,
+        'alpn': alpn,
+        'allowInsecure': allowInsecure ? 'true' : 'false',
         'name': name,
       };
     } catch (_) {
       return null;
+    }
+  }
+
+  Future<void> _verifyTunnelConnectivity() async {
+    try {
+      await Future.delayed(const Duration(seconds: 2));
+      if (!mounted || !estConnecte) return;
+      final sw = Stopwatch()..start();
+      final resp = await http
+          .get(Uri.parse('https://cp.cloudflare.com/generate_204'))
+          .timeout(const Duration(seconds: 6));
+      sw.stop();
+      if (!mounted || !estConnecte) return;
+      if (resp.statusCode == 204 || resp.statusCode == 200) {
+        addLog("✓ Trafic Internet vérifié (${sw.elapsedMilliseconds} ms)");
+      } else {
+        addLog("⚠️ Tunnel local actif mais réponse HTTP ${resp.statusCode} (vérifiez Host/SNI/Path)");
+      }
+    } catch (_) {
+      if (mounted && estConnecte) {
+        addLog("⚠️ Connecté localement mais aucun trafic ne passe (vérifiez Host, SNI, Path ou UUID)");
+      }
     }
   }
 
@@ -2245,10 +2283,21 @@ class _HomeScreenState extends State<HomeScreen>
     };
 
     if (security == 'tls') {
-      streamSettings['tlsSettings'] = {
+      final tlsSettings = <String, dynamic>{
         'serverName': sni,
-        'allowInsecure': false,
+        'allowInsecure': v['allowInsecure'] == 'true',
       };
+      if ((v['fp'] ?? '').isNotEmpty) {
+        tlsSettings['fingerprint'] = v['fp']!;
+      }
+      if ((v['alpn'] ?? '').isNotEmpty) {
+        tlsSettings['alpn'] = v['alpn']!
+            .split(',')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+      }
+      streamSettings['tlsSettings'] = tlsSettings;
     }
 
     if (network == 'ws') {
@@ -2264,6 +2313,9 @@ class _HomeScreenState extends State<HomeScreen>
     }
 
     return {
+      'dns': {
+        'servers': ['1.1.1.1', '8.8.8.8'],
+      },
       'inbounds': [
         {
           'tag': 'socks',
@@ -2376,10 +2428,30 @@ class _HomeScreenState extends State<HomeScreen>
             server["password"] = _normalizeUuid(server["password"].toString());
           }
         }
+      }
 
+      final cleanOverrideHost = () {
+        final h = host.trim();
+        final hl = h.toLowerCase();
+        if (hl == 'votre-host.domaine.com' ||
+            hl.contains('mon host ici') ||
+            hl.contains('{{host}}')) {
+          return '';
+        }
+        return h;
+      }();
+
+      final effectiveHost = cleanOverrideHost.isNotEmpty
+          ? cleanOverrideHost
+          : (vlessDetails?["host"] ?? "");
+
+      if (json["outbounds"] != null && json["outbounds"].isNotEmpty) {
+        final outbound = json["outbounds"][0];
         final stream = Map<String, dynamic>.from(
           (outbound["streamSettings"] as Map?) ?? {},
         );
+        final network = (stream["network"] ?? "ws").toString().toLowerCase();
+
         if (vlessDetails != null) {
           if ((vlessDetails["type"] ?? "").isNotEmpty) {
             stream["network"] = vlessDetails["type"];
@@ -2395,54 +2467,82 @@ class _HomeScreenState extends State<HomeScreen>
             if (sniVal.isNotEmpty) {
               tls["serverName"] = sniVal;
             }
+            if ((vlessDetails["fp"] ?? "").isNotEmpty) {
+              tls["fingerprint"] = vlessDetails["fp"];
+            }
+            if ((vlessDetails["alpn"] ?? "").isNotEmpty) {
+              tls["alpn"] = vlessDetails["alpn"]!
+                  .split(',')
+                  .map((e) => e.trim())
+                  .where((e) => e.isNotEmpty)
+                  .toList();
+            }
+            if (vlessDetails["allowInsecure"] == "true") {
+              tls["allowInsecure"] = true;
+            }
             stream["tlsSettings"] = tls;
           }
+          final flowVal = vlessDetails["flow"] ?? "";
+          if (flowVal.isNotEmpty &&
+              outbound["settings"] is Map &&
+              outbound["settings"]["vnext"] is List &&
+              outbound["settings"]["vnext"].isNotEmpty &&
+              outbound["settings"]["vnext"][0]["users"] is List &&
+              outbound["settings"]["vnext"][0]["users"].isNotEmpty) {
+            outbound["settings"]["vnext"][0]["users"][0]["flow"] = flowVal;
+          }
         }
-        if (stream["wsSettings"] != null) {
-          final ws = Map<String, dynamic>.from(stream["wsSettings"] as Map);
+
+        final effectiveNetwork = (stream["network"] ?? network).toString().toLowerCase();
+        if (effectiveNetwork == "ws") {
+          final ws = Map<String, dynamic>.from(
+            (stream["wsSettings"] as Map?) ?? {},
+          );
           final parsedPath = vlessDetails?["path"];
           if (parsedPath != null && parsedPath.isNotEmpty) {
             ws["path"] = parsedPath;
           } else if (ws["path"] != null) {
             ws["path"] = _normalizeUuid(ws["path"].toString());
+          } else {
+            ws["path"] = "/";
           }
+          final headers = Map<String, dynamic>.from(
+            (ws["headers"] as Map?) ?? {},
+          );
+          if (effectiveHost.isNotEmpty) {
+            headers["Host"] = effectiveHost;
+            addLog("Host injecté : *******");
+          }
+          ws["headers"] = headers;
           stream["wsSettings"] = ws;
+        } else if (effectiveNetwork == "http" || effectiveNetwork == "h2") {
+          final httpCfg = Map<String, dynamic>.from(
+            (stream["httpSettings"] as Map?) ?? {},
+          );
+          if (effectiveHost.isNotEmpty) {
+            httpCfg["host"] = [effectiveHost];
+            addLog("Host HTTP injecté : *******");
+          }
+          if ((vlessDetails?["path"] ?? "").isNotEmpty) {
+            httpCfg["path"] = vlessDetails!["path"];
+          }
+          stream["httpSettings"] = httpCfg;
         }
         outbound["streamSettings"] = stream;
       }
 
-      final effectiveHost = host.isNotEmpty
-          ? host
-          : (vlessDetails?["host"] ?? "");
-      if (effectiveHost.isNotEmpty &&
-          json["outbounds"] != null &&
-          json["outbounds"].isNotEmpty) {
-        final outbound = json["outbounds"][0];
-        final stream = outbound["streamSettings"] ?? {};
-        final network = stream["network"] ?? "ws";
-        if (network == "ws") {
-          stream["wsSettings"] ??= {};
-          stream["wsSettings"]["headers"] ??= {};
-          stream["wsSettings"]["headers"]["Host"] = effectiveHost;
-          addLog("Host injecté : *******");
-        } else if (network == "http" || network == "h2") {
-          stream["httpSettings"] ??= {};
-          stream["httpSettings"]["host"] = [effectiveHost];
-          addLog("Host HTTP injecté : *******");
-        }
-        outbound["streamSettings"] = stream;
-      }
-
-      // S'assurer que l'inbound HTTP local (10809) existe pour le relais Hotspot
+      // S'assurer que l'inbound HTTP local existe sans collision de port pour le relais Hotspot
       if (json["inbounds"] is List) {
         final inbounds = json["inbounds"] as List;
         int httpPort = 10809;
         int socksPort = 10808;
         bool hasHttp = false;
+        final usedPorts = <int>{};
         for (final ib in inbounds) {
           if (ib is Map) {
             final proto = ib["protocol"]?.toString();
             final port = int.tryParse(ib["port"]?.toString() ?? "");
+            if (port != null) usedPorts.add(port);
             if (proto == "http" && port != null) {
               hasHttp = true;
               httpPort = port;
@@ -2452,6 +2552,9 @@ class _HomeScreenState extends State<HomeScreen>
           }
         }
         if (!hasHttp) {
+          while (usedPorts.contains(httpPort)) {
+            httpPort++;
+          }
           inbounds.add({
             "tag": "http-hotspot",
             "port": httpPort,
@@ -2464,6 +2567,13 @@ class _HomeScreenState extends State<HomeScreen>
           httpPort: httpPort,
           socksPort: socksPort,
         );
+      }
+
+      // Garantir des serveurs DNS valides dans le tunnel Xray Android
+      if (json["dns"] is! Map || (json["dns"]["servers"] is! List) || (json["dns"]["servers"] as List).isEmpty) {
+        json["dns"] = {
+          "servers": ["1.1.1.1", "8.8.8.8"],
+        };
       }
 
       return jsonEncode(json);
