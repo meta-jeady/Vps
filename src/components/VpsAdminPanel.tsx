@@ -47,8 +47,10 @@ import {
   buildVlessWithHost,
   DEFAULT_HOST_PLACEHOLDER,
   DEFAULT_VLESS_TEMPLATE,
+  extractHostFromVless,
   formatBytes,
   isValidAppId,
+  parseVlessUri,
 } from '../utils/vless';
 
 export interface VpnClientRecord {
@@ -293,6 +295,11 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
     [vlessTemplate, defaultHost]
   );
 
+  const parsedPreview = useMemo(
+    () => parseVlessUri(compiledPreviewVless),
+    [compiledPreviewVless]
+  );
+
   const handleGoogleSignIn = async () => {
     setSigningIn(true);
     setAuthError('');
@@ -324,15 +331,16 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
     e.preventDefault();
     if (!user) return;
 
-    const trimmedHost = defaultHost.trim();
     const trimmedTemplate = vlessTemplate.trim();
+    const extractedFromTemplate = extractHostFromVless(trimmedTemplate);
+    const trimmedHost = (defaultHost.trim() || extractedFromTemplate).trim();
 
     if (!trimmedHost || trimmedHost.length > 255) {
       onShowToast('Veuillez saisir un Host valide (1 à 255 caractères).');
       return;
     }
-    if (!trimmedTemplate.startsWith('vless://') || trimmedTemplate.length < 15) {
-      onShowToast('Le lien moteur doit commencer par vless://.');
+    if (!parseVlessUri(trimmedTemplate) || trimmedTemplate.length < 15) {
+      onShowToast('Le lien moteur doit être une URL vless:// valide (ex: vless://uuid@serveur:443?...#nom).');
       return;
     }
 
@@ -364,8 +372,11 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
 
     const cleanId = clientIdInput.trim().toUpperCase();
     const cleanName = clientNameInput.trim();
-    const cleanHost = (clientHostInput || defaultHost).trim();
-    const quotaNum = parseFloat(quotaGbInput.replace(',', '.'));
+    const rawHostCandidate = (clientHostInput || defaultHost).trim();
+    const cleanHost = rawHostCandidate.toLowerCase().startsWith('vless://')
+      ? extractHostFromVless(rawHostCandidate) || defaultHost.trim()
+      : rawHostCandidate;
+    const quotaNum = parseFloat(quotaGbInput.trim().replace(',', '.'));
 
     if (!isValidAppId(cleanId)) {
       setFormError("L'ID de l'App doit respecter le format OR-XXXX-XXXX (ou XV-XXXX-XXXX).");
@@ -523,8 +534,11 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
     if (!editingClient) return;
 
     const cleanName = editName.trim();
-    const cleanHost = editHost.trim();
-    const quotaNum = parseFloat(editQuotaGb.replace(',', '.'));
+    const rawEditHost = editHost.trim();
+    const cleanHost = rawEditHost.toLowerCase().startsWith('vless://')
+      ? extractHostFromVless(rawEditHost) || editingClient.host
+      : rawEditHost;
+    const quotaNum = parseFloat(editQuotaGb.trim().replace(',', '.'));
 
     if (cleanName.length < 2 || isNaN(quotaNum) || quotaNum <= 0 || !cleanHost || !editExpireDate) {
       onShowToast('Veuillez vérifier les champs de modification.');
@@ -932,12 +946,17 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                 </div>
                 <div className="relative">
                   <input
-                    type="number"
-                    min={quotaUnitInput === 'MB' ? '1' : '0.1'}
-                    step={quotaUnitInput === 'MB' ? '1' : '0.5'}
+                    type="text"
+                    inputMode="decimal"
                     required
+                    placeholder={quotaUnitInput === 'MB' ? 'Ex: 500' : 'Ex: 1, 2, 5, 0.5'}
                     value={quotaGbInput}
-                    onChange={(e) => setQuotaGbInput(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (/^[0-9]*[.,]?[0-9]*$/.test(val)) {
+                        setQuotaGbInput(val);
+                      }
+                    }}
                     className="w-full min-h-[42px] pl-3.5 pr-12 py-2 rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 text-sm font-mono font-bold text-slate-900 dark:text-white focus:border-orange-500 focus:outline-none"
                   />
                   <span className="absolute right-3.5 top-2.5 text-xs font-bold text-orange-500">
@@ -974,10 +993,21 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                   required
                   value={clientHostInput}
                   onChange={(e) => {
+                    const val = e.target.value;
+                    if (val.trim().toLowerCase().startsWith('vless://')) {
+                      const extracted = extractHostFromVless(val);
+                      setVlessTemplate(val.trim());
+                      if (extracted) {
+                        setDefaultHost(extracted);
+                        setClientHostInput(extracted);
+                        setHostTouchedManually(true);
+                      }
+                      return;
+                    }
                     setHostTouchedManually(true);
-                    setClientHostInput(e.target.value);
+                    setClientHostInput(val);
                   }}
-                  placeholder="Ex: m.orange.cm"
+                  placeholder={`Ex: ${DEFAULT_HOST_PLACEHOLDER}`}
                   className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-900 dark:text-white focus:border-orange-500 focus:outline-none"
                 />
               </div>
@@ -1060,7 +1090,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                 type="text"
                 value={defaultHost}
                 onChange={(e) => setDefaultHost(e.target.value)}
-                placeholder="Ex: m.orange.cm"
+                placeholder={`Ex: ${DEFAULT_HOST_PLACEHOLDER}`}
                 className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 text-sm font-mono font-bold text-orange-600 dark:text-orange-400 focus:border-orange-500 focus:outline-none"
               />
             </div>
@@ -1072,12 +1102,23 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
               <textarea
                 rows={3}
                 value={vlessTemplate}
-                onChange={(e) => setVlessTemplate(e.target.value)}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  setVlessTemplate(nextVal);
+                  const extracted = extractHostFromVless(nextVal);
+                  if (extracted) {
+                    setDefaultHost(extracted);
+                    if (!hostTouchedManually) {
+                      setClientHostInput(extracted);
+                    }
+                  }
+                }}
+                placeholder="vless://uuid@googleapis.com:443?encryption=none&security=tls&sni=...&type=ws&host=...&path=%2F@...#NOM"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300 focus:border-orange-500 focus:outline-none resize-none"
               />
             </div>
 
-            <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 p-3 space-y-1.5">
+            <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                   Aperçu VLESS généré avec Host :
@@ -1091,6 +1132,32 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                   <span>Copier</span>
                 </button>
               </div>
+              {parsedPreview ? (
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] font-mono border-b border-slate-200/70 dark:border-slate-800 pb-2 text-slate-600 dark:text-slate-400">
+                  <span className="truncate">
+                    Serveur: <strong className="text-slate-900 dark:text-slate-200">{parsedPreview.server}:{parsedPreview.port}</strong>
+                  </span>
+                  <span className="truncate">
+                    Type: <strong className="text-emerald-600 dark:text-emerald-400">{parsedPreview.type.toUpperCase()} / {parsedPreview.security.toUpperCase()}</strong>
+                  </span>
+                  <span className="truncate">
+                    SNI: <strong className="text-slate-900 dark:text-slate-200">{parsedPreview.sni || '—'}</strong>
+                  </span>
+                  <span className="truncate">
+                    Host: <strong className="text-orange-600 dark:text-orange-400">{parsedPreview.host}</strong>
+                  </span>
+                  <span className="truncate">
+                    Path: <strong className="text-slate-900 dark:text-slate-200">{parsedPreview.path}</strong>
+                  </span>
+                  <span className="truncate">
+                    Tag: <strong className="text-slate-900 dark:text-slate-200">{parsedPreview.name}</strong>
+                  </span>
+                </div>
+              ) : (
+                <p className="text-[10px] font-medium text-red-500">
+                  URL VLESS non reconnue. Vérifiez la syntaxe vless://uuid@hote:port?...#nom.
+                </p>
+              )}
               <p className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400 break-all leading-relaxed">
                 {compiledPreviewVless}
               </p>
@@ -1238,6 +1305,18 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
 
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
                             <span>Host: <strong className="text-slate-700 dark:text-slate-200">{client.host}</strong></span>
+                            {(() => {
+                              const parsedClient = parseVlessUri(client.vlessConfig);
+                              if (!parsedClient) return null;
+                              return (
+                                <>
+                                  <span>Srv: <strong className="text-slate-700 dark:text-slate-200">{parsedClient.server}:{parsedClient.port}</strong></span>
+                                  {parsedClient.sni && (
+                                    <span>SNI: <strong className="text-slate-700 dark:text-slate-200">{parsedClient.sni}</strong></span>
+                                  )}
+                                </>
+                              );
+                            })()}
                             <span>Expire: <strong className="text-slate-700 dark:text-slate-200">{client.expireDate}</strong></span>
                             <span>Rev #{client.configRevision}</span>
                             {client.locked && (
@@ -1454,12 +1533,17 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                   </div>
                   <div className="relative">
                     <input
-                      type="number"
-                      min={editQuotaUnit === 'MB' ? '1' : '0.1'}
-                      step={editQuotaUnit === 'MB' ? '1' : '0.5'}
+                      type="text"
+                      inputMode="decimal"
                       required
+                      placeholder={editQuotaUnit === 'MB' ? 'Ex: 500' : 'Ex: 1, 2, 5, 0.5'}
                       value={editQuotaGb}
-                      onChange={(e) => setEditQuotaGb(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (/^[0-9]*[.,]?[0-9]*$/.test(val)) {
+                          setEditQuotaGb(val);
+                        }
+                      }}
                       className="w-full min-h-[42px] pl-3.5 pr-12 py-2 rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 text-sm font-mono font-bold text-slate-900 dark:text-white focus:border-orange-500 focus:outline-none"
                     />
                     <span className="absolute right-3.5 top-2.5 text-xs font-bold text-orange-500">

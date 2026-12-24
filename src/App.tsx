@@ -44,7 +44,7 @@ import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { VpsAdminPanel } from './components/VpsAdminPanel';
-import { DEFAULT_VLESS_TEMPLATE, generateDeviceId } from './utils/vless';
+import { DEFAULT_HOST_PLACEHOLDER, DEFAULT_VLESS_TEMPLATE, generateDeviceId, parseVlessUri } from './utils/vless';
 
 export const APP_VERSION = '2.3.4';
 
@@ -171,8 +171,12 @@ interface VpnConfig {
   server: string;
   port: string;
   host: string;
+  sni?: string;
   path: string;
   uuid: string;
+  security?: string;
+  transport?: string;
+  encryption?: string;
   isLocked?: boolean;
   expireDate?: string | null;
   quotaBytes?: number | null;
@@ -769,7 +773,7 @@ export default function App() {
         const data = snap.data();
         const remoteStatus = data.status === 'suspended' ? 'suspended' : 'active';
         const remoteName = String(data.clientName || '').trim();
-        const remoteHost = String(data.host || 'm.orange.cm').trim();
+        const remoteHost = String(data.host || DEFAULT_HOST_PLACEHOLDER).trim();
         const remoteVless = String(data.vlessConfig || '').trim();
         const remoteQuotaBytes = Number(data.quotaBytes || 0);
         const remoteQuotaGb =
@@ -819,13 +823,15 @@ export default function App() {
           localStorage.setItem('orange_last_milestone_200mb', '0');
         }
 
+        const quotaDisplay = formatQuotaLabel(remoteQuotaGb);
         if (remoteVless) {
           const parsed = parseVless(remoteVless);
           if (parsed) {
             const syncedConfig: VpnConfig = {
               ...parsed,
-              name: remoteName ? `${remoteName} (${remoteQuotaGb} Go)` : parsed.name,
-              host: remoteLocked ? 'Chiffré & Verrouillé' : remoteHost,
+              name: remoteName ? `${remoteName} (${quotaDisplay})` : parsed.name,
+              host: remoteLocked ? 'Chiffré & Verrouillé' : remoteHost || parsed.host,
+              sni: remoteLocked ? undefined : parsed.sni,
               server: remoteLocked ? 'Serveur Privé Sécurisé' : parsed.server,
               path: remoteLocked ? '/tunnel-secure' : parsed.path,
               isLocked: remoteLocked,
@@ -841,13 +847,13 @@ export default function App() {
         if (remoteRev !== lastRev) {
           localStorage.setItem('orange_panel_rev', String(remoteRev));
           playChime('success');
-          addLog(`Config reçue du Panel VPS : ${remoteName} (${remoteQuotaGb} Go • Rev #${remoteRev})`);
+          addLog(`Config reçue du Panel VPS : ${remoteName} (${quotaDisplay} • Rev #${remoteRev})`);
           pushNotification({
             title: 'Configuration reçue du Panel VPS',
-            message: `Bonjour ${remoteName || 'Client'}, votre forfait de ${remoteQuotaGb} Go est activé automatiquement.`,
+            message: `Bonjour ${remoteName || 'Client'}, votre forfait de ${quotaDisplay} est activé automatiquement.`,
             type: 'system',
           });
-          showToast(`Configuration reçue en temps réel (${remoteQuotaGb} Go).`);
+          showToast(`Configuration reçue en temps réel (${quotaDisplay}).`);
         }
       },
       (err) => {
@@ -1041,22 +1047,23 @@ export default function App() {
         };
       }
 
-      if (trimmed.startsWith('vless://')) {
-        const url = new URL(trimmed);
-        const params = url.searchParams;
-        const host = params.get('host') || params.get('sni') || url.hostname;
-        const path = params.get('path') ? decodeURIComponent(params.get('path')!) : '/';
-        const name = url.hash ? decodeURIComponent(url.hash.replace('#', '')) : 'Orange VLESS Fast';
+      if (trimmed.toLowerCase().startsWith('vless://')) {
+        const parsed = parseVlessUri(trimmed);
+        if (!parsed) return null;
 
         return {
-          raw: trimmed,
+          raw: parsed.raw,
           protocol: 'VLESS',
-          name,
-          server: url.hostname,
-          port: url.port || '443',
-          host,
-          path,
-          uuid: url.username || 'Client-Orange',
+          name: parsed.name,
+          server: parsed.server,
+          port: parsed.port,
+          host: parsed.host,
+          sni: parsed.sni,
+          path: parsed.path,
+          uuid: parsed.uuid,
+          security: parsed.security,
+          transport: parsed.type,
+          encryption: parsed.encryption,
           isLocked: false,
         };
       }
@@ -1115,19 +1122,21 @@ export default function App() {
         }
       }
 
+      const trimmedText = (text || '').trim();
+      const lowerText = trimmedText.toLowerCase();
       if (
-        !text ||
-        (!text.startsWith('vless://') &&
-          !text.startsWith('vmess://') &&
-          !text.startsWith('trojan://') &&
-          !text.startsWith('orange://') &&
-          !text.startsWith('xv2ray://'))
+        !trimmedText ||
+        (!lowerText.startsWith('vless://') &&
+          !lowerText.startsWith('vmess://') &&
+          !lowerText.startsWith('trojan://') &&
+          !lowerText.startsWith('orange://') &&
+          !lowerText.startsWith('xv2ray://'))
       ) {
         setShowPasteModal(true);
         return;
       }
 
-      applyConfig(text);
+      applyConfig(trimmedText);
     } catch {
       setShowPasteModal(true);
     }
@@ -1261,7 +1270,7 @@ export default function App() {
       name: genName.trim(),
       user: userName,
       mode,
-      host: config?.host || 'm.orange.cm',
+      host: config?.host || DEFAULT_HOST_PLACEHOLDER,
       config: config?.raw || sampleVless,
       locked: genLock,
       allowedClientId: ids[0],
@@ -1341,7 +1350,7 @@ export default function App() {
     return Math.ceil((expiry.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
   }, [expiryDate]);
 
-  const sampleVless = DEFAULT_VLESS_TEMPLATE.replace('mon host ici ', 'm.orange.cm');
+  const sampleVless = DEFAULT_VLESS_TEMPLATE;
   const sampleVMess =
     'vmess://eyJhZGQiOiIxMDQuMTYuMjQuNSIsImFpZCI6IjAiLCJob3N0Ijoid3d3Lm9yYW5nZS5jbSIsImlkIjoiYjgyMmQwNTktM2Q4NC00ODZhLWFkODUtNzgwYzEwZDNlNTg5IiwibmV0Ijoid3MiLCJwYXRoIjoiL3ZtZXNzLXdzIiwicG9ydCI6IjQ0MyIsInBzIjoiT3JhbmdlLVZNZXNzLVZJUCIsInRscyI6InRscyIsInYiOiIyIn0=';
 
@@ -1885,17 +1894,33 @@ export default function App() {
                           <span className="font-semibold text-emerald-600 dark:text-emerald-400">Panel administrateur</span>
                         </div>
                         <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
-                          <span className="text-slate-500 dark:text-slate-400">Host / SNI</span>
+                          <span className="text-slate-500 dark:text-slate-400">Host</span>
                           <span className="font-mono font-semibold text-orange-600 dark:text-orange-400 truncate">
                             {config.host}
                           </span>
                         </div>
+                        {!config.isLocked && config.sni && (
+                          <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
+                            <span className="text-slate-500 dark:text-slate-400">SNI</span>
+                            <span className="font-mono text-slate-700 dark:text-slate-300 truncate">
+                              {config.sni}
+                            </span>
+                          </div>
+                        )}
                         <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
                           <span className="text-slate-500 dark:text-slate-400">Serveur</span>
                           <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
                             {config.server}:{config.port}
                           </span>
                         </div>
+                        {!config.isLocked && config.path && (
+                          <div className="flex justify-between items-center px-3.5 py-2.5 gap-3">
+                            <span className="text-slate-500 dark:text-slate-400">Transport / Path</span>
+                            <span className="font-mono text-slate-700 dark:text-slate-300 truncate">
+                              {(config.transport || 'ws').toUpperCase()} · {config.path}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -2021,11 +2046,16 @@ export default function App() {
                       </label>
                       <div className="flex gap-2">
                         <input
-                          type="number"
-                          min="1"
-                          step="0.5"
+                          type="text"
+                          inputMode="decimal"
+                          placeholder={genQuotaUnit === 'MB' ? 'Ex: 500' : 'Ex: 1, 2, 5, 0.5'}
                           value={genQuotaVal}
-                          onChange={(e) => setGenQuotaVal(e.target.value)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (/^[0-9]*[.,]?[0-9]*$/.test(val)) {
+                              setGenQuotaVal(val);
+                            }
+                          }}
                           className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200 dark:border-slate-800 text-sm font-mono text-slate-900 dark:text-white focus:border-orange-500 focus:outline-none"
                         />
                         <select

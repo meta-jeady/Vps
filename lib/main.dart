@@ -1260,12 +1260,19 @@ class _HomeScreenState extends State<HomeScreen>
           });
         }
       } else {
+        final vlessInfo = _parseVlessDetails(vlessConfig);
+        final resolvedServer = vlessInfo != null
+            ? "${vlessInfo['server']}:${vlessInfo['port']}"
+            : "Serveur VPS";
+        final resolvedPath = vlessInfo?['path'] ?? "/";
+        final resolvedHost =
+            host.isNotEmpty ? host : (vlessInfo?['host'] ?? "");
         await _persistNormalConfig(
           raw: vlessConfig,
-          host: host,
+          host: resolvedHost,
           name: displayProfileName,
-          server: "Serveur VPS",
-          path: "/",
+          server: resolvedServer,
+          path: resolvedPath,
         );
         if (mounted) {
           setState(() {
@@ -1274,11 +1281,11 @@ class _HomeScreenState extends State<HomeScreen>
             profileName = displayProfileName;
             lockedExpireDate = parsedExpire;
             modeSelectionne = "VLESS / VMess";
-            hostCtrl.text = host;
+            hostCtrl.text = resolvedHost;
             configCtrl.text = vlessConfig;
-            detectedHost = host;
-            detectedPath = "/";
-            detectedServer = "Serveur VPS";
+            detectedHost = resolvedHost;
+            detectedPath = resolvedPath;
+            detectedServer = resolvedServer;
             dataQuotaBytes = quotaBytes > 0 ? quotaBytes : null;
             usageKey = effectiveUsageKey;
           });
@@ -2143,23 +2150,194 @@ class _HomeScreenState extends State<HomeScreen>
     return id.trim();
   }
 
+  /// Analyse sûre d'un lien VLESS (supporte @ dans path=%2F@... et #@TAG, SNI != Host)
+  Map<String, String>? _parseVlessDetails(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (!trimmed.toLowerCase().startsWith("vless://")) return null;
+    try {
+      final body = trimmed.substring("vless://".length);
+      final hashIdx = body.indexOf('#');
+      final beforeHash = hashIdx >= 0 ? body.substring(0, hashIdx) : body;
+      final rawHash = hashIdx >= 0 ? body.substring(hashIdx + 1) : '';
+
+      final qIdx = beforeHash.indexOf('?');
+      final authority = qIdx >= 0 ? beforeHash.substring(0, qIdx) : beforeHash;
+      final rawQuery = qIdx >= 0 ? beforeHash.substring(qIdx + 1) : '';
+
+      final atIdx = authority.lastIndexOf('@');
+      if (atIdx < 0) return null;
+
+      final uuid = _normalizeUuid(authority.substring(0, atIdx));
+      final hostPort = authority.substring(atIdx + 1).replaceAll(RegExp(r'/+$'), '').trim();
+      if (uuid.isEmpty || hostPort.isEmpty) return null;
+
+      String server = hostPort;
+      String port = '443';
+      if (hostPort.startsWith('[')) {
+        final closeIdx = hostPort.indexOf(']');
+        if (closeIdx < 0) return null;
+        server = hostPort.substring(1, closeIdx);
+        final rest = hostPort.substring(closeIdx + 1);
+        if (rest.startsWith(':') && rest.length > 1) {
+          port = rest.substring(1);
+        }
+      } else {
+        final colonIdx = hostPort.lastIndexOf(':');
+        if (colonIdx > 0) {
+          server = hostPort.substring(0, colonIdx).trim();
+          final candidate = hostPort.substring(colonIdx + 1).trim();
+          if (RegExp(r'^\d+$').hasMatch(candidate)) {
+            port = candidate;
+          }
+        }
+      }
+
+      final params = <String, String>{};
+      if (rawQuery.isNotEmpty) {
+        for (final pair in rawQuery.split('&')) {
+          if (pair.isEmpty) continue;
+          final eqIdx = pair.indexOf('=');
+          final k = (eqIdx >= 0 ? pair.substring(0, eqIdx) : pair).trim().toLowerCase();
+          final v = eqIdx >= 0 ? pair.substring(eqIdx + 1) : '';
+          if (k.isNotEmpty) params[k] = v;
+        }
+      }
+
+      final rawHostParam = params['host'] != null ? _normalizeUuid(params['host']!) : '';
+      final sni = params['sni'] != null ? _normalizeUuid(params['sni']!) : '';
+      final path = params['path'] != null ? _normalizeUuid(params['path']!) : '/';
+      final type = (params['type'] ?? 'ws').toLowerCase();
+      final security = (params['security'] ?? 'tls').toLowerCase();
+      final encryption = (params['encryption'] ?? 'none').toLowerCase();
+      final name = rawHash.isNotEmpty ? _normalizeUuid(rawHash) : 'Orange VLESS Profil';
+
+      return {
+        'uuid': uuid,
+        'server': server,
+        'port': port,
+        'host': rawHostParam.isNotEmpty ? rawHostParam : (sni.isNotEmpty ? sni : server),
+        'sni': sni,
+        'path': path.isNotEmpty ? path : '/',
+        'type': type,
+        'security': security,
+        'encryption': encryption,
+        'name': name,
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Construit un JSON Xray VLESS complet de secours si parseFromURL échoue
+  Map<String, dynamic> _buildFallbackVlessJson(
+    Map<String, String> v,
+    String overrideHost,
+  ) {
+    final effectiveHost = overrideHost.isNotEmpty ? overrideHost : (v['host'] ?? '');
+    final security = v['security'] ?? 'tls';
+    final network = v['type'] ?? 'ws';
+    final sni = (v['sni'] ?? '').isNotEmpty ? v['sni']! : effectiveHost;
+    final portInt = int.tryParse(v['port'] ?? '443') ?? 443;
+
+    final streamSettings = <String, dynamic>{
+      'network': network,
+      'security': security,
+    };
+
+    if (security == 'tls') {
+      streamSettings['tlsSettings'] = {
+        'serverName': sni,
+        'allowInsecure': false,
+      };
+    }
+
+    if (network == 'ws') {
+      streamSettings['wsSettings'] = {
+        'path': v['path'] ?? '/',
+        'headers': effectiveHost.isNotEmpty ? {'Host': effectiveHost} : {},
+      };
+    } else if (network == 'http' || network == 'h2') {
+      streamSettings['httpSettings'] = {
+        'path': v['path'] ?? '/',
+        'host': effectiveHost.isNotEmpty ? [effectiveHost] : [],
+      };
+    }
+
+    return {
+      'inbounds': [
+        {
+          'tag': 'socks',
+          'port': 10808,
+          'listen': '127.0.0.1',
+          'protocol': 'socks',
+          'settings': {'auth': 'noauth', 'udp': true},
+        },
+        {
+          'tag': 'http-hotspot',
+          'port': 10809,
+          'listen': '127.0.0.1',
+          'protocol': 'http',
+          'settings': {'allowTransparent': false},
+        },
+      ],
+      'outbounds': [
+        {
+          'tag': 'proxy',
+          'protocol': 'vless',
+          'settings': {
+            'vnext': [
+              {
+                'address': v['server'] ?? '',
+                'port': portInt,
+                'users': [
+                  {
+                    'id': v['uuid'] ?? '',
+                    'encryption': v['encryption'] ?? 'none',
+                  },
+                ],
+              },
+            ],
+          },
+          'streamSettings': streamSettings,
+        },
+        {'tag': 'direct', 'protocol': 'freedom'},
+        {'tag': 'block', 'protocol': 'blackhole'},
+      ],
+    };
+  }
+
   /// Moteur V2Ray - Construit la configuration Xray
   String? buildFinalConfig(String raw, String host) {
     try {
-      if (raw.trim().startsWith("{")) {
+      final trimmedRaw = raw.trim();
+      if (trimmedRaw.startsWith("{")) {
         addLog("Configuration JSON détectée");
-        return raw.trim();
+        return trimmedRaw;
       }
-      if (!raw.startsWith("vless://") &&
-          !raw.startsWith("vmess://") &&
-          !raw.startsWith("trojan://")) {
+      final lowerRaw = trimmedRaw.toLowerCase();
+      if (!lowerRaw.startsWith("vless://") &&
+          !lowerRaw.startsWith("vmess://") &&
+          !lowerRaw.startsWith("trojan://")) {
         return null;
       }
 
       addLog("Génération de la configuration Xray...");
-      final parser = FlutterV2ray.parseFromURL(raw.trim());
-      final full = parser.getFullConfiguration();
-      final Map<String, dynamic> json = jsonDecode(full);
+      final vlessDetails =
+          lowerRaw.startsWith("vless://") ? _parseVlessDetails(trimmedRaw) : null;
+
+      Map<String, dynamic> json;
+      try {
+        final parser = FlutterV2ray.parseFromURL(trimmedRaw);
+        final full = parser.getFullConfiguration();
+        json = jsonDecode(full);
+      } catch (parseErr) {
+        if (vlessDetails != null) {
+          addLog("Parseur VLESS avancé activé (SNI/Path/Tag)");
+          json = _buildFallbackVlessJson(vlessDetails, host);
+        } else {
+          rethrow;
+        }
+      }
 
       if (json["outbounds"] != null && json["outbounds"].isNotEmpty) {
         final outbound = json["outbounds"][0];
@@ -2168,11 +2346,21 @@ class _HomeScreenState extends State<HomeScreen>
         if (settings != null &&
             settings["vnext"] != null &&
             settings["vnext"].isNotEmpty) {
+          if (vlessDetails != null) {
+            settings["vnext"][0]["address"] = vlessDetails["server"];
+            settings["vnext"][0]["port"] =
+                int.tryParse(vlessDetails["port"] ?? "443") ?? 443;
+          }
           final users = settings["vnext"][0]["users"];
           if (users != null && users.isNotEmpty) {
-            final originalId = users[0]["id"]?.toString() ?? "";
+            final originalId =
+                vlessDetails?["uuid"] ?? users[0]["id"]?.toString() ?? "";
             final normalized = _normalizeUuid(originalId);
             users[0]["id"] = normalized;
+            if (vlessDetails != null &&
+                (vlessDetails["encryption"] ?? "").isNotEmpty) {
+              users[0]["encryption"] = vlessDetails["encryption"];
+            }
             final preview = normalized.length > 8
                 ? "${normalized.substring(0, 5)}****"
                 : "****";
@@ -2189,16 +2377,44 @@ class _HomeScreenState extends State<HomeScreen>
           }
         }
 
-        final stream = outbound["streamSettings"];
-        if (stream != null && stream["wsSettings"] != null) {
-          final ws = stream["wsSettings"];
-          if (ws["path"] != null) {
-            ws["path"] = _normalizeUuid(ws["path"].toString());
+        final stream = Map<String, dynamic>.from(
+          (outbound["streamSettings"] as Map?) ?? {},
+        );
+        if (vlessDetails != null) {
+          if ((vlessDetails["type"] ?? "").isNotEmpty) {
+            stream["network"] = vlessDetails["type"];
+          }
+          if ((vlessDetails["security"] ?? "").isNotEmpty) {
+            stream["security"] = vlessDetails["security"];
+          }
+          if (vlessDetails["security"] == "tls") {
+            final tls = Map<String, dynamic>.from(
+              (stream["tlsSettings"] as Map?) ?? {},
+            );
+            final sniVal = vlessDetails["sni"] ?? "";
+            if (sniVal.isNotEmpty) {
+              tls["serverName"] = sniVal;
+            }
+            stream["tlsSettings"] = tls;
           }
         }
+        if (stream["wsSettings"] != null) {
+          final ws = Map<String, dynamic>.from(stream["wsSettings"] as Map);
+          final parsedPath = vlessDetails?["path"];
+          if (parsedPath != null && parsedPath.isNotEmpty) {
+            ws["path"] = parsedPath;
+          } else if (ws["path"] != null) {
+            ws["path"] = _normalizeUuid(ws["path"].toString());
+          }
+          stream["wsSettings"] = ws;
+        }
+        outbound["streamSettings"] = stream;
       }
 
-      if (host.isNotEmpty &&
+      final effectiveHost = host.isNotEmpty
+          ? host
+          : (vlessDetails?["host"] ?? "");
+      if (effectiveHost.isNotEmpty &&
           json["outbounds"] != null &&
           json["outbounds"].isNotEmpty) {
         final outbound = json["outbounds"][0];
@@ -2207,11 +2423,11 @@ class _HomeScreenState extends State<HomeScreen>
         if (network == "ws") {
           stream["wsSettings"] ??= {};
           stream["wsSettings"]["headers"] ??= {};
-          stream["wsSettings"]["headers"]["Host"] = host;
+          stream["wsSettings"]["headers"]["Host"] = effectiveHost;
           addLog("Host injecté : *******");
         } else if (network == "http" || network == "h2") {
           stream["httpSettings"] ??= {};
-          stream["httpSettings"]["host"] = [host];
+          stream["httpSettings"]["host"] = [effectiveHost];
           addLog("Host HTTP injecté : *******");
         }
         outbound["streamSettings"] = stream;
@@ -2728,19 +2944,17 @@ class _HomeScreenState extends State<HomeScreen>
         return;
       }
 
-      // 2. Lien VLESS (Extraction automatique de Host, Path, Server, Port, Remark)
-      if (content.startsWith("vless://")) {
-        final uri = Uri.parse(content);
-        final q = uri.queryParameters;
-
-        final extractedHost =
-            q['host'] ?? q['sni'] ?? uri.host;
-        final extractedPath =
-            q['path'] != null ? Uri.decodeComponent(q['path']!) : '/';
-        final serverAddr = "${uri.host}:${uri.port}";
-        final remark = uri.fragment.isNotEmpty
-            ? Uri.decodeComponent(uri.fragment)
-            : "Orange VLESS Profil";
+      // 2. Lien VLESS (Extraction automatique de Host, SNI, Path, Server, Port, Remark)
+      if (content.toLowerCase().startsWith("vless://")) {
+        final parsed = _parseVlessDetails(content);
+        if (parsed == null) {
+          showSnack("Lien VLESS invalide", red);
+          return;
+        }
+        final extractedHost = parsed['host'] ?? '';
+        final extractedPath = parsed['path'] ?? '/';
+        final serverAddr = "${parsed['server']}:${parsed['port']}";
+        final remark = parsed['name'] ?? "Orange VLESS Profil";
 
         await _persistNormalConfig(
           raw: content,
