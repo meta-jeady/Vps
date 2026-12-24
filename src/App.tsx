@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Shield,
   ShieldCheck,
@@ -43,7 +43,7 @@ import {
   Droplet
 } from 'lucide-react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { VpsAdminPanel } from './components/VpsAdminPanel';
 import { DEFAULT_HOST_PLACEHOLDER, DEFAULT_VLESS_TEMPLATE, generateDeviceId, parseVlessUri } from './utils/vless';
@@ -694,6 +694,21 @@ export default function App() {
     return saved ? parseInt(saved, 10) : 0;
   });
 
+  // Real-time consumption sync refs (avoid unnecessary Firestore writes & stale closures)
+  const panelSyncStatusRef = useRef<'waiting' | 'active' | 'suspended'>('waiting');
+  const totalTrafficBytesRef = useRef<number>(totalTrafficBytes);
+  const lastSyncedBytesRef = useRef<number>(0);
+  const lastSyncAtRef = useRef<number>(0);
+  const isSyncingUsageRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    panelSyncStatusRef.current = panelSyncStatus;
+  }, [panelSyncStatus]);
+
+  useEffect(() => {
+    totalTrafficBytesRef.current = totalTrafficBytes;
+  }, [totalTrafficBytes]);
+
   // Modals State
   const [consumptionAlertData, setConsumptionAlertData] = useState<{
     consumedMb: number;
@@ -981,6 +996,7 @@ export default function App() {
         const remoteRev = Number(data.configRevision || 1);
 
         if (remoteStatus === 'suspended') {
+          panelSyncStatusRef.current = 'suspended';
           setPanelSyncStatus('suspended');
           setIsConnected(false);
           setIsConnecting(false);
@@ -990,6 +1006,7 @@ export default function App() {
           return;
         }
 
+        panelSyncStatusRef.current = 'active';
         setPanelSyncStatus('active');
 
         if (remoteName) {
@@ -1009,13 +1026,27 @@ export default function App() {
           localStorage.setItem('orange_expiry_date', isoDate);
         }
 
+        const remoteConsumedBytes = Math.max(0, Math.round(Number(data.consumedBytes || 0)));
         const prevUsageKey = localStorage.getItem('orange_panel_usage_key');
         if (remoteUsageKey && prevUsageKey !== remoteUsageKey) {
           localStorage.setItem('orange_panel_usage_key', remoteUsageKey);
-          setTotalTrafficBytes(0);
-          setLastMilestone200Mb(0);
-          localStorage.setItem('orange_traffic_bytes', '0');
-          localStorage.setItem('orange_last_milestone_200mb', '0');
+          const resetMilestone = Math.floor(remoteConsumedBytes / (200 * 1024 * 1024));
+          totalTrafficBytesRef.current = remoteConsumedBytes;
+          lastSyncedBytesRef.current = remoteConsumedBytes;
+          lastSyncAtRef.current = Date.now();
+          setTotalTrafficBytes(remoteConsumedBytes);
+          setLastMilestone200Mb(resetMilestone);
+          localStorage.setItem('orange_traffic_bytes', String(remoteConsumedBytes));
+          localStorage.setItem('orange_last_milestone_200mb', String(resetMilestone));
+        } else {
+          if (remoteConsumedBytes > lastSyncedBytesRef.current) {
+            lastSyncedBytesRef.current = remoteConsumedBytes;
+          }
+          if (remoteConsumedBytes > totalTrafficBytesRef.current) {
+            totalTrafficBytesRef.current = remoteConsumedBytes;
+            setTotalTrafficBytes(remoteConsumedBytes);
+            localStorage.setItem('orange_traffic_bytes', String(remoteConsumedBytes));
+          }
         }
 
         const quotaDisplay = formatQuotaLabel(remoteQuotaGb);
@@ -1096,6 +1127,35 @@ export default function App() {
     }
   };
 
+  const pushConsumedBytesToPanel = async (bytes: number, force = false) => {
+    if (!installationId || panelSyncStatusRef.current !== 'active' || isSyncingUsageRef.current) {
+      return;
+    }
+    const rounded = Math.max(0, Math.min(10000000000000, Math.round(bytes)));
+    if (rounded <= lastSyncedBytesRef.current) return;
+
+    const now = Date.now();
+    if (!force) {
+      const elapsed = now - lastSyncAtRef.current;
+      const delta = rounded - lastSyncedBytesRef.current;
+      if (elapsed < 6000 || delta < 128 * 1024) return;
+    }
+
+    isSyncingUsageRef.current = true;
+    lastSyncAtRef.current = now;
+    try {
+      await updateDoc(doc(db, 'vpn_clients', installationId), {
+        consumedBytes: rounded,
+        lastActivityAt: serverTimestamp(),
+      });
+      lastSyncedBytesRef.current = rounded;
+    } catch {
+      // Non-fatal: will retry on next tick or reconnect if offline/rules updating
+    } finally {
+      isSyncingUsageRef.current = false;
+    }
+  };
+
   useEffect(() => {
     let interval: ReturnType<typeof setInterval>;
     if (isConnected) {
@@ -1108,13 +1168,13 @@ export default function App() {
         setDownloadSeries((prev) => [...prev.slice(1), down]);
         setSessionSeconds((s) => s + 1);
 
-        const addedBytes = (up + down) * 1024;
-        setTotalTrafficBytes((prev) => {
-          const next = prev + addedBytes;
-          localStorage.setItem('orange_traffic_bytes', next.toString());
-          check200MoMilestone(next);
-          return next;
-        });
+        const addedBytes = Math.round((up + down) * 1024);
+        const nextTotal = totalTrafficBytesRef.current + addedBytes;
+        totalTrafficBytesRef.current = nextTotal;
+        setTotalTrafficBytes(nextTotal);
+        localStorage.setItem('orange_traffic_bytes', nextTotal.toString());
+        check200MoMilestone(nextTotal);
+        void pushConsumedBytesToPanel(nextTotal, false);
 
         if (hotspotEnabled) {
           setHotspotRelayedBytes((prev) => {
@@ -1134,13 +1194,13 @@ export default function App() {
 
   const simulate200MoJump = () => {
     const jumpBytes = 200 * 1024 * 1024;
-    setTotalTrafficBytes((prev) => {
-      const next = prev + jumpBytes;
-      localStorage.setItem('orange_traffic_bytes', next.toString());
-      check200MoMilestone(next);
-      return next;
-    });
-    showToast('Palier +200 Mo simulé sur le compteur.');
+    const next = totalTrafficBytesRef.current + jumpBytes;
+    totalTrafficBytesRef.current = next;
+    setTotalTrafficBytes(next);
+    localStorage.setItem('orange_traffic_bytes', next.toString());
+    check200MoMilestone(next);
+    void pushConsumedBytesToPanel(next, true);
+    showToast('Palier +200 Mo simulé et synchronisé avec le Panel VPS.');
   };
 
   const formatBytes = (bytes: number) => {
@@ -1388,6 +1448,7 @@ export default function App() {
 
   const toggleConnection = () => {
     if (isConnected || isConnecting) {
+      void pushConsumedBytesToPanel(totalTrafficBytesRef.current, true);
       setIsConnected(false);
       setIsConnecting(false);
       setStatusText('Déconnecté');

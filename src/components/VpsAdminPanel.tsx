@@ -70,6 +70,7 @@ export interface VpnClientRecord {
   ownerUid: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+  lastActivityAt?: Timestamp | null;
 }
 
 interface VpsAdminPanelProps {
@@ -109,6 +110,19 @@ function formatQuotaDisplay(quotaBytes: number, quotaGb = 0): { value: string; u
 const QUOTA_PRESETS_GB = ['1', '2', '5', '10', '25', '50'];
 const QUOTA_PRESETS_MB = ['100', '200', '500', '750', '1000', '1500'];
 
+function formatRelativeActivity(ts: Timestamp | null | undefined, nowMs: number): string {
+  if (!ts || typeof ts.toMillis !== 'function') return '';
+  const diffSec = Math.max(0, Math.floor((nowMs - ts.toMillis()) / 1000));
+  if (diffSec < 15) return 'à l’instant';
+  if (diffSec < 60) return `il y a ${diffSec} s`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `il y a ${diffMin} min`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `il y a ${diffHours} h`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `il y a ${diffDays} j`;
+}
+
 export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
   user,
   authReady,
@@ -147,6 +161,12 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 10000);
+    return () => clearInterval(t);
+  }, []);
 
   // Edit modal state
   const [editingClient, setEditingClient] = useState<VpnClientRecord | null>(null);
@@ -268,6 +288,7 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
             ownerUid: String(data.ownerUid || ''),
             createdAt: data.createdAt || null,
             updatedAt: data.updatedAt || null,
+            lastActivityAt: data.lastActivityAt || null,
           };
         });
         setClients(list);
@@ -624,11 +645,15 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
       (sum, c) => sum + (c.quotaBytes > 0 ? c.quotaBytes : Math.round((c.quotaGb || 0) * BYTES_PER_GB)),
       0
     );
+    const totalConsumedBytes = clients.reduce((sum, c) => sum + Math.max(0, c.consumedBytes || 0), 0);
+    const globalPct = totalBytes > 0 ? Math.min(100, (totalConsumedBytes / totalBytes) * 100) : 0;
     return {
       total: clients.length,
       activeCount,
       suspendedCount,
       totalVolume: formatQuotaDisplay(totalBytes),
+      totalConsumedLabel: formatBytes(totalConsumedBytes),
+      globalPct,
     };
   }, [clients]);
 
@@ -830,16 +855,26 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-4 flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Volume alloué</span>
-            <div className="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
-              {stats.totalVolume.value}{' '}
-              <span className="text-sm font-bold text-orange-500">{stats.totalVolume.unit}</span>
+        <div className="rounded-2xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Volume consommé</span>
+              <div className="text-xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5 leading-tight">
+                {stats.totalConsumedLabel}
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  {' '}/ {stats.totalVolume.value} {stats.totalVolume.unit}
+                </span>
+              </div>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-orange-500/10 text-orange-500 flex items-center justify-center shrink-0">
+              <Database size={19} />
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-orange-500/10 text-orange-500 flex items-center justify-center">
-            <Database size={19} />
+          <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-orange-500 to-red-500 transition-all duration-500 ease-out"
+              style={{ width: `${stats.globalPct > 0 ? Math.max(2, stats.globalPct) : 0}%` }}
+            />
           </div>
         </div>
       </div>
@@ -1282,11 +1317,49 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
             ) : (
               <div className="space-y-3">
                 {filteredClients.map((client) => {
-                  const pct =
+                  const totalQuota =
                     client.quotaBytes > 0
-                      ? Math.min(100, Math.round((client.consumedBytes / client.quotaBytes) * 100))
-                      : 0;
+                      ? client.quotaBytes
+                      : Math.round((client.quotaGb || 0) * BYTES_PER_GB);
+                  const consumed = Math.max(0, client.consumedBytes || 0);
+                  const remaining = Math.max(0, totalQuota - consumed);
+                  const rawPct = totalQuota > 0 ? (consumed / totalQuota) * 100 : 0;
+                  const clampedPct = Math.min(100, Math.max(0, rawPct));
+                  const pctLabel =
+                    clampedPct === 0
+                      ? '0%'
+                      : clampedPct < 10
+                      ? `${clampedPct.toFixed(1)}%`
+                      : `${Math.round(clampedPct)}%`;
                   const isSuspended = client.status === 'suspended';
+                  const isExhausted = totalQuota > 0 && consumed >= totalQuota;
+                  const lastActivityMs =
+                    client.lastActivityAt && typeof client.lastActivityAt.toMillis === 'function'
+                      ? client.lastActivityAt.toMillis()
+                      : 0;
+                  const isLiveConsuming =
+                    !isSuspended && !isExhausted && lastActivityMs > 0 && nowMs - lastActivityMs < 35000;
+                  const relativeActivity = formatRelativeActivity(client.lastActivityAt, nowMs);
+
+                  const barGradient = isSuspended
+                    ? 'bg-amber-500'
+                    : isExhausted
+                    ? 'bg-gradient-to-r from-red-500 to-rose-600'
+                    : clampedPct >= 85
+                    ? 'bg-gradient-to-r from-orange-500 to-red-500'
+                    : clampedPct >= 60
+                    ? 'bg-gradient-to-r from-amber-400 to-orange-500'
+                    : 'bg-gradient-to-r from-emerald-500 to-teal-400';
+
+                  const pctColorClass = isSuspended
+                    ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/25'
+                    : isExhausted
+                    ? 'text-red-600 dark:text-red-400 bg-red-500/10 border-red-500/25'
+                    : clampedPct >= 85
+                    ? 'text-orange-600 dark:text-orange-400 bg-orange-500/10 border-orange-500/25'
+                    : clampedPct >= 60
+                    ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/25'
+                    : 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/25';
 
                   return (
                     <div
@@ -1294,6 +1367,10 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                       className={`rounded-2xl border p-4 space-y-3 transition-colors ${
                         isSuspended
                           ? 'bg-amber-500/5 border-amber-500/30'
+                          : isExhausted
+                          ? 'bg-red-500/5 border-red-500/30'
+                          : isLiveConsuming
+                          ? 'bg-slate-50/90 dark:bg-[#0E1118] border-emerald-500/40 shadow-[0_0_0_1px_rgba(16,185,129,0.12)]'
                           : 'bg-slate-50/80 dark:bg-[#0E1118] border-slate-200/80 dark:border-slate-800'
                       }`}
                     >
@@ -1322,10 +1399,12 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
                               className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${
                                 isSuspended
                                   ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                  : isExhausted
+                                  ? 'bg-red-500/15 text-red-600 dark:text-red-400'
                                   : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                               }`}
                             >
-                              {isSuspended ? 'Suspendu' : 'Actif'}
+                              {isSuspended ? 'Suspendu' : isExhausted ? 'Épuisé' : 'Actif'}
                             </span>
                           </div>
 
@@ -1355,22 +1434,98 @@ export const VpsAdminPanel: React.FC<VpsAdminPanelProps> = ({
 
                         <div className="text-right tabular-nums">
                           <div className="text-sm font-extrabold text-slate-900 dark:text-white font-mono">
-                            {formatQuotaDisplay(client.quotaBytes, client.quotaGb).full}
+                            {formatQuotaDisplay(totalQuota, client.quotaGb).full}
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {formatBytes(client.consumedBytes)} utilisés
+                            {formatBytes(remaining)} restant
                           </div>
                         </div>
                       </div>
 
-                      {/* Quota bar */}
-                      <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      {/* Real-time consumption progress bar */}
+                      <div className="rounded-xl bg-white/90 dark:bg-[#13161F] border border-slate-200/80 dark:border-slate-800/80 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                isSuspended
+                                  ? 'bg-amber-500'
+                                  : isExhausted
+                                  ? 'bg-red-500'
+                                  : isLiveConsuming
+                                  ? 'bg-emerald-500 animate-pulse'
+                                  : consumed > 0
+                                  ? 'bg-orange-500'
+                                  : 'bg-slate-400'
+                              }`}
+                            />
+                            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                              {isLiveConsuming
+                                ? 'Consommation en cours'
+                                : isExhausted
+                                ? 'Quota épuisé'
+                                : isSuspended
+                                ? 'Consommation en pause'
+                                : 'Consommation en temps réel'}
+                            </span>
+                            {relativeActivity && (
+                              <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                                • {relativeActivity}
+                              </span>
+                            )}
+                          </div>
+
+                          <span
+                            className={`text-[11px] font-extrabold font-mono tabular-nums px-2 py-0.5 rounded-md border ${pctColorClass}`}
+                          >
+                            {pctLabel}
+                          </span>
+                        </div>
+
                         <div
-                          className={`h-full rounded-full ${
-                            isSuspended ? 'bg-amber-500' : 'bg-gradient-to-r from-orange-500 to-emerald-500'
-                          }`}
-                          style={{ width: `${Math.max(3, pct)}%` }}
-                        />
+                          className="relative w-full h-3 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+                          role="progressbar"
+                          aria-valuenow={Math.round(clampedPct)}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label={`Consommation de ${client.clientName}`}
+                        >
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ease-out relative ${barGradient}`}
+                            style={{ width: `${consumed > 0 ? Math.max(2, clampedPct) : 0}%` }}
+                          >
+                            {isLiveConsuming && (
+                              <span className="absolute right-0 top-0 bottom-0 w-6 bg-white/35 animate-pulse rounded-full" />
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                          <span className="text-slate-600 dark:text-slate-300">
+                            Consommé :{' '}
+                            <strong className="text-slate-900 dark:text-white">
+                              {formatBytes(consumed)}
+                            </strong>
+                          </span>
+                          <span className="text-slate-600 dark:text-slate-300">
+                            Restant :{' '}
+                            <strong
+                              className={
+                                isExhausted
+                                  ? 'text-red-500'
+                                  : 'text-emerald-600 dark:text-emerald-400'
+                              }
+                            >
+                              {formatBytes(remaining)}
+                            </strong>
+                          </span>
+                          <span className="text-slate-500 dark:text-slate-400">
+                            Forfait :{' '}
+                            <strong className="text-slate-700 dark:text-slate-200">
+                              {formatQuotaDisplay(totalQuota, client.quotaGb).full}
+                            </strong>
+                          </span>
+                        </div>
                       </div>
 
                       {/* Action Buttons */}

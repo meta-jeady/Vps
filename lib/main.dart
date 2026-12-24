@@ -533,7 +533,11 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? _broadcastPollTimer;
   Timer? _panelSyncTimer;
   bool _isPanelSuspended = false;
+  bool _isPanelManaged = false;
   bool _isSyncingPanel = false;
+  bool _isPushingConsumedBytes = false;
+  int _lastSyncedConsumedBytes = 0;
+  DateTime? _lastConsumedSyncAt;
   static const String _panelProjectId = "intricate-mile-5v4kj";
   static const String _panelDatabaseId =
       "ai-studio-vps-ba0485bf-ab00-4b88-ba75-82d2a4430f12";
@@ -634,6 +638,7 @@ class _HomeScreenState extends State<HomeScreen>
               final previous = consumedBytes;
               consumedBytes += added;
               _saveConsumedBytes();
+              _pushConsumedBytesToPanel();
               if (isQuotaExhausted) {
                 addLog("⚠️ Quota de données atteint – déconnexion automatique");
                 // Auto-stop will be handled after setState by calling stop
@@ -675,12 +680,14 @@ class _HomeScreenState extends State<HomeScreen>
             _pulseController.stop();
             _rotateController.stop();
             _cancelLiveSpeedNotification();
+            _pushConsumedBytesToPanel(force: true);
           }
         });
 
         // Si quota épuisé pendant la session, on coupe le tunnel
         if (state == "CONNECTED" && isQuotaExhausted) {
           Future.microtask(() async {
+            await _pushConsumedBytesToPanel(force: true);
             try {
               await v2ray.stopV2Ray();
             } catch (_) {}
@@ -1174,6 +1181,7 @@ class _HomeScreenState extends State<HomeScreen>
       final p = await SharedPreferences.getInstance();
 
       if (resp.statusCode == 404) {
+        _isPanelManaged = false;
         final wasPanelManaged = p.getBool('isPanelManaged') ?? false;
         if (wasPanelManaged) {
           if (estConnecte || enCours) {
@@ -1183,6 +1191,8 @@ class _HomeScreenState extends State<HomeScreen>
           }
           await p.setBool('isPanelManaged', false);
           await p.remove('panelLastRevision');
+          await p.remove('panelLastUsageKey');
+          _lastSyncedConsumedBytes = 0;
           if (mounted) {
             setState(() {
               _isPanelSuspended = false;
@@ -1230,6 +1240,9 @@ class _HomeScreenState extends State<HomeScreen>
       final locked = _fsBool(fields, 'locked', fallback: true);
       final remoteUsageKey = _fsString(fields, 'usageKey').trim();
       final remoteRev = _fsInt(fields, 'configRevision');
+      final remoteConsumed = _fsInt(fields, 'consumedBytes');
+
+      _isPanelManaged = true;
 
       if (status == 'suspended') {
         final alreadySuspended = _isPanelSuspended;
@@ -1254,6 +1267,38 @@ class _HomeScreenState extends State<HomeScreen>
       }
 
       final lastRev = p.getInt('panelLastRevision') ?? 0;
+      final prevUsageKey = p.getString('panelLastUsageKey') ?? '';
+      final effectiveUsageKeyEarly = remoteUsageKey.isNotEmpty
+          ? remoteUsageKey
+          : "uk_panel_$installationId";
+
+      // Synchroniser la consommation si l'admin a réinitialisé la clé d'usage ou si le serveur a une valeur plus haute
+      if (effectiveUsageKeyEarly != prevUsageKey) {
+        await p.setString('panelLastUsageKey', effectiveUsageKeyEarly);
+        await p.setInt(_usageStorageKey(effectiveUsageKeyEarly), remoteConsumed);
+        _lastSyncedConsumedBytes = remoteConsumed;
+        _lastConsumedSyncAt = DateTime.now();
+        if (mounted) {
+          setState(() {
+            usageKey = effectiveUsageKeyEarly;
+            consumedBytes = remoteConsumed;
+            lastNotified100MbThreshold = remoteConsumed ~/ _threshold100Mo;
+          });
+        }
+      } else {
+        if (remoteConsumed > _lastSyncedConsumedBytes) {
+          _lastSyncedConsumedBytes = remoteConsumed;
+        }
+        if (remoteConsumed > consumedBytes) {
+          await p.setInt(_usageStorageKey(effectiveUsageKeyEarly), remoteConsumed);
+          if (mounted) {
+            setState(() {
+              consumedBytes = remoteConsumed;
+            });
+          }
+        }
+      }
+
       final wasSuspended = _isPanelSuspended;
       if (_isPanelSuspended && mounted) {
         setState(() => _isPanelSuspended = false);
@@ -1280,9 +1325,7 @@ class _HomeScreenState extends State<HomeScreen>
 
       final parsedExpire =
           expireDateStr.isNotEmpty ? DateTime.tryParse(expireDateStr) : null;
-      final effectiveUsageKey = remoteUsageKey.isNotEmpty
-          ? remoteUsageKey
-          : "uk_panel_$installationId";
+      final effectiveUsageKey = effectiveUsageKeyEarly;
       await _loadConsumedBytes(effectiveUsageKey);
 
       final displayProfileName = clientName.isNotEmpty
@@ -1376,6 +1419,74 @@ class _HomeScreenState extends State<HomeScreen>
       }
     } finally {
       _isSyncingPanel = false;
+    }
+  }
+
+  /// Envoie la consommation réelle (consumedBytes) vers Firestore via REST :commit
+  /// avec lastActivityAt horodaté par le serveur (REQUEST_TIME) pour le Panel Admin temps réel.
+  Future<void> _pushConsumedBytesToPanel({bool force = false}) async {
+    if (installationId.isEmpty ||
+        !_isPanelManaged ||
+        _isPanelSuspended ||
+        _isPushingConsumedBytes) {
+      return;
+    }
+    final bytesToSend = consumedBytes.clamp(0, 10000000000000);
+    if (bytesToSend <= _lastSyncedConsumedBytes) return;
+
+    final now = DateTime.now();
+    if (!force) {
+      final elapsedSec = _lastConsumedSyncAt == null
+          ? 999
+          : now.difference(_lastConsumedSyncAt!).inSeconds;
+      final delta = bytesToSend - _lastSyncedConsumedBytes;
+      if (elapsedSec < 12 || delta < 256 * 1024) return;
+    }
+
+    _isPushingConsumedBytes = true;
+    _lastConsumedSyncAt = now;
+    try {
+      final url = Uri.parse(
+        "https://firestore.googleapis.com/v1/projects/$_panelProjectId/databases/$_panelDatabaseId/documents:commit?key=$_panelApiKey",
+      );
+      final docName =
+          "projects/$_panelProjectId/databases/$_panelDatabaseId/documents/vpn_clients/$installationId";
+      final payload = jsonEncode({
+        "writes": [
+          {
+            "update": {
+              "name": docName,
+              "fields": {
+                "consumedBytes": {"integerValue": "$bytesToSend"},
+              },
+            },
+            "updateMask": {
+              "fieldPaths": ["consumedBytes"],
+            },
+            "currentDocument": {"exists": true},
+            "updateTransforms": [
+              {
+                "fieldPath": "lastActivityAt",
+                "setToServerValue": "REQUEST_TIME",
+              },
+            ],
+          },
+        ],
+      });
+      final resp = await http
+          .post(
+            url,
+            headers: {"Content-Type": "application/json"},
+            body: payload,
+          )
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode == 200) {
+        _lastSyncedConsumedBytes = bytesToSend;
+      }
+    } catch (_) {
+      // Échec réseau non bloquant : nouvelle tentative au prochain palier ou à la déconnexion
+    } finally {
+      _isPushingConsumedBytes = false;
     }
   }
 
@@ -2661,6 +2772,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> toggle() async {
     if (estConnecte || enCours) {
       addLog("Arrêt du tunnel Orange VPN...");
+      await _pushConsumedBytesToPanel(force: true);
       try {
         await v2ray.stopV2Ray();
       } catch (e) {

@@ -123,6 +123,11 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "lastActivityAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last real-time consumedBytes telemetry report from the active client."
         }
       },
       "required": [

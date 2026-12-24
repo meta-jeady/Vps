@@ -139,4 +139,22 @@ export const dirtyDozenTests: SecurityTestCase[] = [
     payload: { clientId: 'OR-BBBB-2222', clientName: 'Mismatch' },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 'DD-13',
+    description: 'Active client attempts to decrease/reset consumedBytes to bypass quota',
+    operation: 'update',
+    path: 'vpn_clients/OR-TEST-1234',
+    auth: null,
+    payload: { consumedBytes: 0, lastActivityAt: 'SERVER_TIMESTAMP' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 'DD-14',
+    description: 'Active client attempts to modify quotaBytes or status alongside telemetry update',
+    operation: 'update',
+    path: 'vpn_clients/OR-TEST-1234',
+    auth: null,
+    payload: { consumedBytes: 1024, quotaBytes: 999999999999, lastActivityAt: 'SERVER_TIMESTAMP' },
+    expected: 'PERMISSION_DENIED',
+  },
 ];
