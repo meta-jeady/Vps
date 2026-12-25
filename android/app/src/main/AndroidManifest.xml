@@ -19,7 +19,6 @@
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
-    <!-- Obligatoire Android 11+ pour ouvrir les liens HTTPS et lister les applications (Split Tunneling) -->
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -148,4 +147,3 @@
 
     </application>
 </manifest>
-    
