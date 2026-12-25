@@ -33,18 +33,38 @@ jobs:
           if [ -f "android/app/src/main/AndroidManifest.xml" ]; then
             cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml.bak
           fi
-          if [ -f "android/app/src/main/res/drawable/ic_stat_shield.xml" ]; then
-            cp android/app/src/main/res/drawable/ic_stat_shield.xml /tmp/ic_stat_shield.xml.bak
-          fi
           rm -rf android
           flutter create . --org com.kco4p --project-name kco4p_vpn --platforms=android
           if [ -f "/tmp/AndroidManifest.xml.bak" ]; then
             cp /tmp/AndroidManifest.xml.bak android/app/src/main/AndroidManifest.xml
           fi
-          if [ -f "/tmp/ic_stat_shield.xml.bak" ]; then
-            mkdir -p android/app/src/main/res/drawable
-            cp /tmp/ic_stat_shield.xml.bak android/app/src/main/res/drawable/ic_stat_shield.xml
-          fi
+
+          # --- CORRECTION : recréer colors.xml et ic_stat_shield.xml ---
+          mkdir -p android/app/src/main/res/values
+          mkdir -p android/app/src/main/res/drawable
+
+          cat > android/app/src/main/res/values/colors.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="orange_vpn_accent">#FF7900</color>
+              <color name="ic_launcher_background">#FF7900</color>
+          </resources>
+          EOF
+
+          cat > android/app/src/main/res/drawable/ic_stat_shield.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp"
+              android:height="24dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24"
+              android:tint="#FFFFFF">
+              <path
+                  android:fillColor="@android:color/white"
+                  android:pathData="M12,1L3,5v6c0,5.55 3.84,10.74 9,12 5.16,-1.26 9,-6.45 9,-12V5l-9,-4z"/>
+          </vector>
+          EOF
+
           flutter pub get
 
       - name: Force compileSdk 36 + Desugaring + Legacy JNI Packaging
@@ -71,9 +91,6 @@ jobs:
       - name: Force App Name to Orange VPN
         run: |
           sed -i 's/android:label="[^"]*"/android:label="Orange VPN"/g' android/app/src/main/AndroidManifest.xml
-          if [ -f "android/app/src/main/res/values/strings.xml" ]; then
-            sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">Orange VPN<\/string>/g' android/app/src/main/res/values/strings.xml
-          fi
           echo "Nom de l'application forcé à : Orange VPN"
           grep android:label android/app/src/main/AndroidManifest.xml
 
