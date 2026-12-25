@@ -35,6 +35,10 @@ flutter:
   assets:
     - assets/logo_round.png
     - assets/logo.png
+    - assets/hero_shinobi_full_normal.png
+    - assets/hero_shinobi_full_legend.png
+    - assets/hero_ronin_full_normal.png
+    - assets/hero_ronin_full_legend.png
 
 flutter_launcher_icons:
   android: true

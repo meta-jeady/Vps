@@ -52,56 +52,182 @@
       .tabular-nums {
         font-variant-numeric: tabular-nums;
       }
-      /* Thème Bleu — remappe les surfaces sombres vers une palette Bleu Royal cohérente */
+      /* Thème Bleu — palette Bleu Royal / Obsidian Pro VPN */
       html.theme-blue body {
-        background-color: #091A38 !important;
+        background-color: #071329 !important;
         color: #F0F6FF !important;
       }
       html.theme-blue [class*="dark:bg-[#0B0D12]"],
       html.theme-blue [class*="dark:bg-[#0E1118]"],
       html.theme-blue [class*="dark:bg-slate-950"] {
-        background-color: #091A38 !important;
+        background-color: #071329 !important;
       }
       html.theme-blue [class*="dark:bg-[#0B0D12]/90"] {
-        background-color: rgba(9, 26, 56, 0.92) !important;
+        background-color: rgba(7, 19, 41, 0.92) !important;
       }
       html.theme-blue [class*="dark:bg-[#0E1118]/95"] {
-        background-color: rgba(9, 26, 56, 0.96) !important;
+        background-color: rgba(7, 19, 41, 0.96) !important;
       }
       html.theme-blue [class*="dark:bg-[#13161F]"],
       html.theme-blue [class*="dark:bg-[#191E29]"],
       html.theme-blue [class*="dark:bg-slate-900"] {
-        background-color: #0F254E !important;
+        background-color: #0C1F42 !important;
       }
       html.theme-blue [class*="dark:bg-[#1A1E29]"],
       html.theme-blue [class*="dark:bg-[#1E2432]"],
       html.theme-blue [class*="dark:bg-[#222836]"],
       html.theme-blue [class*="dark:bg-slate-800"] {
-        background-color: #163266 !important;
+        background-color: #132C5B !important;
       }
       html.theme-blue [class*="dark:hover:bg-[#1A1E29]"]:hover,
       html.theme-blue [class*="dark:hover:bg-[#222836]"]:hover,
       html.theme-blue [class*="dark:hover:bg-[#232838]"]:hover,
       html.theme-blue [class*="dark:hover:bg-[#242938]"]:hover,
       html.theme-blue [class*="dark:hover:bg-slate-800"]:hover {
-        background-color: #1E4080 !important;
+        background-color: #1A3A75 !important;
       }
       html.theme-blue [class*="dark:border-slate-800"],
       html.theme-blue [class*="dark:border-slate-700"] {
-        border-color: rgba(56, 114, 210, 0.38) !important;
+        border-color: rgba(68, 130, 232, 0.30) !important;
       }
       html.theme-blue [class*="dark:divide-slate-800"] > :not([hidden]) ~ :not([hidden]) {
-        border-color: rgba(56, 114, 210, 0.28) !important;
+        border-color: rgba(68, 130, 232, 0.22) !important;
       }
       html.theme-blue [class*="dark:text-slate-400"] {
-        color: #96B8EE !important;
+        color: #93B7F0 !important;
       }
       html.theme-blue [class*="dark:text-slate-300"] {
-        color: #C9DCFA !important;
+        color: #C7DCFC !important;
       }
       html.theme-blue [class*="dark:text-slate-200"] {
-        color: #E2EEFF !important;
+        color: #E3EFFF !important;
       }
+
+      /* Animations Électriques VPN (compositor-only: transform & opacity) */
+      @keyframes electricSpin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      @keyframes electricSpinReverse {
+        from { transform: rotate(360deg); }
+        to { transform: rotate(0deg); }
+      }
+      @keyframes electricWave {
+        0% {
+          transform: scale(0.84);
+          opacity: 0.72;
+        }
+        65% {
+          opacity: 0.16;
+        }
+        100% {
+          transform: scale(1.26);
+          opacity: 0;
+        }
+      }
+      @keyframes electricFlicker {
+        0%, 100% { opacity: 0.95; }
+        12% { opacity: 0.35; }
+        19% { opacity: 1; }
+        34% { opacity: 0.62; }
+        42% { opacity: 0.98; }
+        68% { opacity: 0.44; }
+        76% { opacity: 1; }
+        91% { opacity: 0.72; }
+      }
+      @keyframes electricCorona {
+        0%, 100% {
+          transform: scale(1);
+          opacity: 0.78;
+        }
+        50% {
+          transform: scale(1.06);
+          opacity: 1;
+        }
+      }
+      .animate-electric-spin {
+        animation: electricSpin 8s linear infinite;
+      }
+      .animate-electric-spin-fast {
+        animation: electricSpin 1.15s linear infinite;
+      }
+      .animate-electric-spin-reverse {
+        animation: electricSpinReverse 5.6s linear infinite;
+      }
+      .animate-electric-wave {
+        animation: electricWave 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+      }
+      .animate-electric-wave-delay {
+        animation: electricWave 2.2s cubic-bezier(0.16, 1, 0.3, 1) 1.1s infinite;
+      }
+      .animate-electric-flicker {
+        animation: electricFlicker 0.95s steps(1, end) infinite;
+      }
+      .animate-electric-flicker-alt {
+        animation: electricFlicker 1.25s steps(1, end) 0.35s infinite;
+      }
+      .animate-electric-corona {
+        animation: electricCorona 2.4s ease-in-out infinite;
+      }
+
+      /* Animations Transformation Légendaire (flammes d'aura, braises & explosion) */
+      @keyframes auraFlameRise {
+        0%, 100% {
+          transform: translateY(4px) scaleY(0.95) scaleX(0.98);
+          opacity: 0.72;
+        }
+        50% {
+          transform: translateY(-10px) scaleY(1.07) scaleX(1.03);
+          opacity: 1;
+        }
+      }
+      @keyframes auraSparkRise {
+        0% {
+          transform: translateY(28px) scale(0.5);
+          opacity: 0;
+        }
+        20% {
+          opacity: 1;
+        }
+        100% {
+          transform: translateY(-150px) scale(1.1);
+          opacity: 0;
+        }
+      }
+      @keyframes transformBurst {
+        0% {
+          transform: scale(0.45);
+          opacity: 0.92;
+        }
+        100% {
+          transform: scale(1.42);
+          opacity: 0;
+        }
+      }
+      .animate-aura-flame {
+        animation: auraFlameRise 1.65s ease-in-out infinite;
+        transform-origin: bottom center;
+      }
+      .animate-aura-flame-alt {
+        animation: auraFlameRise 1.25s ease-in-out 0.38s infinite;
+        transform-origin: bottom center;
+      }
+      .animate-aura-spark {
+        animation: auraSparkRise 1.85s ease-out infinite;
+      }
+      .animate-transform-burst {
+        animation: transformBurst 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+
+      /* No-scrollbar helper for horizontal protocol strip */
+      .no-scrollbar::-webkit-scrollbar {
+        display: none;
+      }
+      .no-scrollbar {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+      }
+
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after {
           animation-duration: 0.01ms !important;

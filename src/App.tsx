@@ -46,6 +46,7 @@ import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { doc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { VpsAdminPanel } from './components/VpsAdminPanel';
+import { ElectricConnectButton, MangaCharacterId } from './components/ElectricConnectButton';
 import { DEFAULT_HOST_PLACEHOLDER, DEFAULT_VLESS_TEMPLATE, generateDeviceId, parseVlessUri } from './utils/vless';
 
 export const APP_VERSION = '2.3.4';
@@ -650,6 +651,16 @@ export default function App() {
     return saved === 'blue' ? 'blue' : 'white';
   });
   const isBlue = themeMode === 'blue';
+
+  // Manga Character Sticker Selection (normal -> Ultra Instinct electric)
+  const [characterId, setCharacterId] = useState<MangaCharacterId>(() => {
+    const saved = safeStorageGet('orange_manga_char');
+    return saved === 'ronin' ? 'ronin' : 'shinobi';
+  });
+
+  useEffect(() => {
+    safeStorageSet('orange_manga_char', characterId);
+  }, [characterId]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isBlue);
@@ -1948,27 +1959,57 @@ export default function App() {
         {/* ============================================================ */}
         {activeTab === 'dashboard' && (
           <div className="space-y-5">
-            {/* HERO CONNECTION STAGE */}
-            <section className="relative rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 overflow-hidden pt-5 pb-6 shadow-sm">
-              {/* Top Minimal Status Bar */}
-              <div className="px-6 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 text-xs tabular-nums">
+            {/* HERO ELECTRIC CONNECTION STAGE (Play Store Pro Edition) */}
+            <section
+              className={`relative rounded-[28px] border overflow-hidden transition-all duration-500 shadow-sm ${
+                isConnected
+                  ? 'bg-gradient-to-b from-emerald-50/70 via-white to-white dark:from-[#0A2B3D] dark:via-[#0C1F42] dark:to-[#091833] border-emerald-400/50 dark:border-emerald-400/35 shadow-[0_18px_50px_rgba(16,185,129,0.14)]'
+                  : isConnecting
+                  ? 'bg-gradient-to-b from-orange-50/60 via-white to-white dark:from-[#1B2542] dark:via-[#0C1F42] dark:to-[#091833] border-orange-400/45 shadow-[0_18px_46px_rgba(255,121,0,0.12)]'
+                  : 'bg-white dark:bg-[#0C1F42] border-slate-200 dark:border-slate-800/90'
+              }`}
+            >
+              {/* Subtle Electric Dot Matrix Backdrop */}
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 transition-opacity duration-500 ${
+                  isConnected ? 'opacity-50 dark:opacity-35' : 'opacity-20 dark:opacity-15'
+                }`}
+                style={{
+                  backgroundImage: isConnected
+                    ? 'radial-gradient(rgba(16,185,129,0.38) 1px, transparent 1px)'
+                    : 'radial-gradient(rgba(148,163,184,0.38) 1px, transparent 1px)',
+                  backgroundSize: '22px 22px',
+                  maskImage: 'radial-gradient(circle at 50% 42%, black 22%, transparent 74%)',
+                  WebkitMaskImage: 'radial-gradient(circle at 50% 42%, black 22%, transparent 74%)',
+                }}
+              />
+
+              {/* Top Status Bar */}
+              <div className="relative z-10 px-5 sm:px-7 pt-5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-xs tabular-nums">
                   <span
                     className={`text-sm font-bold inline-flex items-center gap-1.5 ${
-                      isConnected
+                      panelSyncStatus === 'suspended'
+                        ? 'text-red-500'
+                        : isConnected
                         ? 'text-emerald-600 dark:text-emerald-400'
                         : isConnecting
                         ? 'text-orange-500'
                         : 'text-slate-700 dark:text-slate-200'
                     }`}
                   >
-                    <Shield size={14} />
-                    {statusText}
+                    {isConnected ? (
+                      <Zap size={15} className="fill-emerald-500 text-emerald-500" />
+                    ) : (
+                      <Shield size={15} className={isConnecting ? 'text-orange-500' : 'text-slate-400'} />
+                    )}
+                    {panelSyncStatus === 'suspended' ? 'Suspendu' : statusText}
                   </span>
                   {isConnected && (
                     <>
                       <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-                      <span className="font-mono font-semibold text-slate-600 dark:text-slate-300">
+                      <span className="font-mono font-bold text-slate-700 dark:text-emerald-200">
                         {formatDuration(sessionSeconds)}
                       </span>
                     </>
@@ -1979,106 +2020,118 @@ export default function App() {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-4 text-xs font-mono tabular-nums">
-                  <span className="inline-flex items-center gap-1 text-orange-600 dark:text-orange-400 font-semibold">
-                    <ArrowUp size={13} />
-                    {formatSpeed(uploadSpeed)}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
-                    <ArrowDown size={13} />
-                    {formatSpeed(downloadSpeed)}
-                  </span>
+                <div className="flex items-center gap-3 text-xs tabular-nums">
                   {isConnected && (
                     <button
+                      type="button"
                       onClick={runPingTest}
                       disabled={isPinging}
-                      className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold hover:underline"
+                      className="min-h-[34px] px-3 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-mono font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
                       title="Retester la latence"
                     >
                       <Activity size={13} />
                       <span>{isPinging ? '...' : pingLatency ? `${pingLatency} ms` : 'Ping'}</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('hotspot')}
+                    className={`min-h-[34px] px-3 rounded-lg font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                      hotspotEnabled
+                        ? 'bg-emerald-500 text-white hover:bg-emerald-600'
+                        : 'bg-slate-100 dark:bg-[#132C5B] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1A3A75]'
+                    }`}
+                  >
+                    <Wifi size={13} />
+                    <span>{hotspotEnabled ? 'Hotspot actif' : 'Partager VPN'}</span>
+                  </button>
                 </div>
               </div>
 
-              {/* ROUND APP LOGO START BUTTON */}
-              <div className="relative mt-4 w-full h-52 flex items-center justify-center">
-                {/* Soft Ambient Halo */}
-                <div
-                  className={`absolute rounded-full pointer-events-none transition-all duration-300 ${
-                    isConnected
-                      ? 'w-52 h-52 bg-emerald-500/12'
-                      : isConnecting
-                      ? 'w-48 h-48 bg-orange-500/12'
-                      : 'w-44 h-44 bg-orange-500/7'
-                  }`}
+              {/* Centerpiece ELECTRIC CONNECT BUTTON */}
+              <div className="relative z-10 mt-3 mb-2 flex flex-col items-center justify-center">
+                <ElectricConnectButton
+                  isConnected={isConnected}
+                  isConnecting={isConnecting}
+                  isSuspended={panelSyncStatus === 'suspended'}
+                  onClick={toggleConnection}
+                  isBlue={isBlue}
+                  characterId={characterId}
+                  onCharacterChange={setCharacterId}
                 />
 
-                {/* Spinning fine arc while connecting */}
-                {isConnecting && (
-                  <svg
-                    viewBox="0 0 200 200"
-                    className="absolute w-48 h-48 animate-spin pointer-events-none"
-                    style={{ animationDuration: '1.15s' }}
+                {/* Headline & Status Prompt */}
+                <div className="px-6 mt-3 text-center space-y-1">
+                  <p
+                    className={`text-base sm:text-lg font-extrabold tracking-tight flex items-center justify-center gap-1.5 ${
+                      panelSyncStatus === 'suspended'
+                        ? 'text-red-500'
+                        : isConnected
+                        ? 'text-sky-600 dark:text-sky-400'
+                        : isConnecting
+                        ? 'text-orange-500'
+                        : 'text-slate-900 dark:text-white'
+                    }`}
                   >
-                    <circle
-                      cx="100"
-                      cy="100"
-                      r="96"
-                      fill="none"
-                      stroke="#FF7900"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeDasharray="165 440"
-                    />
-                  </svg>
-                )}
-
-                {/* Tactile Round Start Button = Official Orange VPN Round Logo */}
-                <button
-                  onClick={toggleConnection}
-                  aria-label={isConnected ? 'Déconnecter le VPN' : 'Connecter le VPN'}
-                  className={`relative z-10 w-40 h-40 rounded-full p-2 bg-white dark:bg-[#13161F] flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-500/40 active:scale-[0.96] ${
-                    isConnected
-                      ? 'border-2 border-emerald-500 shadow-[0_14px_44px_rgba(16,185,129,0.28)]'
+                    {isConnected && <Zap size={16} className="fill-sky-500 text-sky-500" />}
+                    <span>
+                      {panelSyncStatus === 'suspended'
+                        ? 'Accès suspendu'
+                        : isConnected
+                        ? 'Tunnel électrique protégé'
+                        : isConnecting
+                        ? 'Activation du tunnel...'
+                        : 'Appuyez sur le personnage'}
+                    </span>
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    {isConnected
+                      ? `Session chiffrée active depuis ${formatDuration(sessionSeconds)} · Trafic sécurisé`
                       : isConnecting
-                      ? 'border-2 border-orange-500 shadow-[0_14px_40px_rgba(255,121,0,0.28)]'
-                      : 'border-[1.5px] border-orange-500/40 hover:border-orange-500 shadow-[0_14px_38px_rgba(255,121,0,0.18)]'
-                  }`}
-                >
-                  <div className="relative w-full h-full rounded-full overflow-hidden">
-                    <RoundAppLogo size={144} isConnected={isConnected} className="w-full h-full" />
-                    <div
-                      className={`absolute inset-0 rounded-full transition-opacity duration-200 ${
-                        isConnected
-                          ? 'bg-emerald-500/18 ring-2 ring-inset ring-emerald-400/80 opacity-100'
-                          : 'ring-1 ring-inset ring-white/30 opacity-100'
-                      }`}
-                    />
-                  </div>
-                </button>
+                      ? 'Négociation sécurisée VLESS / Xray Core'
+                      : config
+                      ? 'Profil synchronisé · Prêt pour une connexion instantanée'
+                      : 'Envoyez votre ID appareil à l’administrateur pour activer votre accès'}
+                  </p>
+                </div>
               </div>
 
-              {/* Clean Subtitle Under Button */}
-              <div className="px-6 mt-1 text-center space-y-1">
-                <p
-                  className={`text-sm font-bold ${
+              {/* Pro Play Store Live Speed Readout Strip */}
+              <div className="relative z-10 mx-4 sm:mx-6 mt-5 mb-5 grid grid-cols-2 divide-x divide-slate-200/80 dark:divide-slate-700/60 rounded-2xl bg-slate-50/90 dark:bg-[#08152C]/80 border border-slate-200/80 dark:border-slate-700/50">
+                <div className="px-4 sm:px-6 py-3.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block">
+                      Téléchargement
+                    </span>
+                    <span className="font-mono text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tabular-nums">
+                      {formatSpeed(downloadSpeed)}
+                    </span>
+                  </div>
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                     isConnected
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : isConnecting
-                      ? 'text-orange-500'
-                      : 'text-slate-900 dark:text-white'
-                  }`}
-                >
-                  {isConnected
-                    ? `Tunnel sécurisé actif · ${formatDuration(sessionSeconds)}`
-                    : isConnecting
-                    ? 'Négociation du tunnel sécurisé...'
-                    : config
-                    ? 'Appuyez sur le logo pour vous connecter'
-                    : 'Appuyez sur le logo après activation par l’administrateur'}
-                </p>
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : 'bg-slate-200/70 dark:bg-slate-800/80 text-slate-400'
+                  }`}>
+                    <ArrowDown size={18} strokeWidth={2.4} />
+                  </div>
+                </div>
+                <div className="px-4 sm:px-6 py-3.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block">
+                      Envoi
+                    </span>
+                    <span className="font-mono text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tabular-nums">
+                      {formatSpeed(uploadSpeed)}
+                    </span>
+                  </div>
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    isConnected
+                      ? 'bg-orange-500/15 text-orange-600 dark:text-orange-400'
+                      : 'bg-slate-200/70 dark:bg-slate-800/80 text-slate-400'
+                  }`}>
+                    <ArrowUp size={18} strokeWidth={2.4} />
+                  </div>
+                </div>
               </div>
             </section>
 
