@@ -19,7 +19,7 @@
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
-    <!-- Obligatoire Android 11+ pour ouvrir les liens HTTPS (Télécharger maintenant) -->
+    <!-- Obligatoire Android 11+ pour ouvrir les liens HTTPS et lister les applications (Split Tunneling) -->
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -28,6 +28,10 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="http" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 
@@ -95,6 +99,16 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_shield" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/orange_vpn_accent" />
+        <meta-data
+            android:name="com.dexterous.flutterlocalnotifications.default_icon"
+            android:resource="@drawable/ic_stat_shield" />
 
         <service
             android:name="com.github.blueboytm.flutter_v2ray.v2ray.services.V2rayVPNService"

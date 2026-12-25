@@ -46,7 +46,8 @@ import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { doc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { VpsAdminPanel } from './components/VpsAdminPanel';
-import { ElectricConnectButton, MangaCharacterId } from './components/ElectricConnectButton';
+import { ElectricConnectButton } from './components/ElectricConnectButton';
+import { SettingsModal, SPLIT_TUNNEL_APPS, VpnAdvancedSettings } from './components/SettingsModal';
 import { DEFAULT_HOST_PLACEHOLDER, DEFAULT_VLESS_TEMPLATE, generateDeviceId, parseVlessUri } from './utils/vless';
 
 export const APP_VERSION = '2.3.4';
@@ -256,7 +257,7 @@ const formatSpeed = (kbps: number): string => {
   return `${kbps.toFixed(kbps >= 100 ? 0 : 1)} KB/s`;
 };
 
-// Real Live Area/Line Telemetry Chart with Grid, Y/X Axes, Stats & Hover Crosshair
+// Real-Time Precision Fine-Line Telemetry Chart (60s live, Vert + Bleu + Blanc)
 const TrafficChart: React.FC<{
   uploadSeries: number[];
   downloadSeries: number[];
@@ -266,66 +267,92 @@ const TrafficChart: React.FC<{
   isBlue: boolean;
 }> = ({ uploadSeries, downloadSeries, uploadSpeed, downloadSpeed, isConnected, isBlue }) => {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const width = 680;
-  const height = 210;
-  const padLeft = 58;
-  const padRight = 16;
-  const padTop = 18;
+  const [seriesView, setSeriesView] = useState<'both' | 'down' | 'up'>('both');
+
+  const width = 760;
+  const height = 224;
+  const padLeft = 56;
+  const padRight = 56;
+  const padTop = 20;
   const padBottom = 30;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
   const count = Math.max(2, downloadSeries.length);
-  const peakRaw = Math.max(...downloadSeries, ...uploadSeries, 0);
+  const activeValues =
+    seriesView === 'down'
+      ? downloadSeries
+      : seriesView === 'up'
+      ? uploadSeries
+      : [...downloadSeries, ...uploadSeries];
+
+  const peakRaw = Math.max(...activeValues, 0);
   const peakDown = Math.max(...downloadSeries, 0);
   const peakUp = Math.max(...uploadSeries, 0);
+  const peakDownIdx = downloadSeries.length > 0 ? downloadSeries.indexOf(peakDown) : -1;
+
+  const nonZeroDown = downloadSeries.filter((v) => v > 0);
   const avgDown =
-    downloadSeries.length > 0
-      ? downloadSeries.reduce((a, b) => a + b, 0) / downloadSeries.length
+    nonZeroDown.length > 0
+      ? nonZeroDown.reduce((a, b) => a + b, 0) / nonZeroDown.length
+      : 0;
+  const avgUp =
+    uploadSeries.filter((v) => v > 0).length > 0
+      ? uploadSeries.filter((v) => v > 0).reduce((a, b) => a + b, 0) /
+        uploadSeries.filter((v) => v > 0).length
       : 0;
 
-  // Nice rounded Y-axis ceiling
-  const rawMax = Math.max(60, peakRaw * 1.18);
+  // Clean adaptive Y-axis ceiling
+  const rawMax = Math.max(40, peakRaw * 1.18);
   const maxVal =
-    rawMax <= 100
-      ? 100
+    rawMax <= 60
+      ? 60
+      : rawMax <= 120
+      ? 120
       : rawMax <= 250
       ? 250
       : rawMax <= 500
       ? 500
       : rawMax <= 1024
-      ? Math.ceil(rawMax / 200) * 200
-      : Math.ceil(rawMax / 512) * 512;
+      ? Math.ceil(rawMax / 160) * 160
+      : rawMax <= 4096
+      ? Math.ceil(rawMax / 512) * 512
+      : Math.ceil(rawMax / 1024) * 1024;
 
   const yTicks = [0, 0.25, 0.5, 0.75, 1];
   const xFor = (idx: number) => padLeft + (idx / (count - 1)) * plotW;
   const yFor = (val: number) => padTop + plotH - Math.min(1, Math.max(0, val / maxVal)) * plotH;
 
-  const buildSmoothCurve = (series: number[]) => {
+  // Crisp monotone-safe Catmull-Rom / quadratic-midpoint spline (zero overshoot below 0)
+  const buildFineCurve = (series: number[]) => {
     const pts = series.map((val, idx) => ({ x: xFor(idx), y: yFor(val) }));
-    if (pts.length < 2) return { line: '', area: '', last: { x: padLeft, y: padTop + plotH } };
-    let line = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p0 = pts[i];
-      const p1 = pts[i + 1];
-      const cx = (p0.x + p1.x) / 2;
-      line += ` C ${cx.toFixed(1)} ${p0.y.toFixed(1)}, ${cx.toFixed(1)} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+    if (pts.length < 2) {
+      return { line: '', area: '', last: { x: padLeft, y: padTop + plotH }, pts };
+    }
+    let line = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const midX = (pts[i].x + pts[i + 1].x) / 2;
+      const midY = (pts[i].y + pts[i + 1].y) / 2;
+      line += ` Q ${pts[i].x.toFixed(2)} ${pts[i].y.toFixed(2)}, ${midX.toFixed(2)} ${midY.toFixed(2)}`;
     }
     const last = pts[pts.length - 1];
+    line += ` L ${last.x.toFixed(2)} ${last.y.toFixed(2)}`;
     const baseY = padTop + plotH;
-    const area = `${line} L ${last.x.toFixed(1)} ${baseY} L ${pts[0].x.toFixed(1)} ${baseY} Z`;
-    return { line, area, last };
+    const area = `${line} L ${last.x.toFixed(2)} ${baseY.toFixed(2)} L ${pts[0].x.toFixed(2)} ${baseY.toFixed(2)} Z`;
+    return { line, area, last, pts };
   };
 
-  const downCurve = buildSmoothCurve(downloadSeries);
-  const upCurve = buildSmoothCurve(uploadSeries);
+  const downCurve = buildFineCurve(downloadSeries);
+  const upCurve = buildFineCurve(uploadSeries);
 
-  const gridStroke = isBlue ? 'rgba(125, 175, 255, 0.16)' : 'rgba(148, 163, 184, 0.28)';
-  const labelFill = isBlue ? '#96B8EE' : '#64748B';
+  const gridStroke = isBlue ? 'rgba(110, 210, 224, 0.14)' : 'rgba(14, 116, 144, 0.14)';
+  const axisStroke = isBlue ? 'rgba(147, 211, 216, 0.24)' : 'rgba(14, 116, 144, 0.24)';
+  const labelFill = isBlue ? '#93D3D8' : '#4E6E82';
+  const showDown = seriesView === 'both' || seriesView === 'down';
+  const showUp = seriesView === 'both' || seriesView === 'up';
 
-  const handlePointer = (e: React.MouseEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = ((e.clientX - rect.left) / rect.width) * width;
+  const updatePointerIndex = (clientX: number, rect: DOMRect) => {
+    const relX = ((clientX - rect.left) / rect.width) * width;
     const ratio = (relX - padLeft) / plotW;
     if (ratio < 0 || ratio > 1) {
       setHoverIdx(null);
@@ -335,60 +362,156 @@ const TrafficChart: React.FC<{
     setHoverIdx(Math.max(0, Math.min(count - 1, idx)));
   };
 
+  const formatAxisVal = (val: number) =>
+    val === 0 ? '0' : val >= 1024 ? `${(val / 1024).toFixed(1)}M` : `${Math.round(val)}K`;
+
+  const formatCompactBadge = (val: number) =>
+    val >= 1024 ? `${(val / 1024).toFixed(1)}M` : `${val >= 10 ? Math.round(val) : val.toFixed(1)}K`;
+
+  const liveTrackVal = seriesView === 'up' ? uploadSpeed : downloadSpeed;
+  const liveTrackY = yFor(liveTrackVal);
+  const liveTrackColor = seriesView === 'up' ? '#0EA5E9' : '#10B981';
+
+  const refAvg = seriesView === 'up' ? avgUp : avgDown;
+  const refAvgColor = seriesView === 'up' ? '#0EA5E9' : '#10B981';
+  const showAvgLine = refAvg > 2 && (showDown || showUp);
+
   return (
     <div className="space-y-3">
-      {/* KPI Header Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Activity size={16} className={isConnected ? 'text-emerald-500' : 'text-orange-500'} />
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            Graphique de débit en temps réel
-          </h2>
-          {isConnected && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Live
-            </span>
-          )}
+      {/* Header Strip: Title + Live Status + View Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-lg flex items-center justify-center bg-gradient-to-br from-emerald-500/15 to-sky-500/15 text-emerald-600 dark:text-emerald-400 shrink-0">
+            <Activity size={15} strokeWidth={2.2} />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                Télémétrie de connexion
+              </h2>
+              <span
+                className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider ${
+                  isConnected
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-slate-400 dark:text-slate-500'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400/60'
+                  }`}
+                />
+                {isConnected ? 'Live' : 'Veille'}
+              </span>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-4 text-xs font-mono tabular-nums">
-          <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-            <span>↓ {formatSpeed(downloadSpeed)}</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 text-orange-600 dark:text-orange-400 font-bold">
-            <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
-            <span>↑ {formatSpeed(uploadSpeed)}</span>
-          </span>
+
+        {/* Minimal Series Switcher (Tout / Download / Upload) */}
+        <div className="inline-flex items-center rounded-xl p-0.5 bg-sky-50/90 dark:bg-[#061A29] border border-sky-200/70 dark:border-cyan-800/50 text-[11px] font-semibold">
+          {(
+            [
+              { id: 'both', label: 'Tout' },
+              { id: 'down', label: '↓ Download' },
+              { id: 'up', label: '↑ Upload' },
+            ] as const
+          ).map((tab) => {
+            const active = seriesView === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSeriesView(tab.id)}
+                className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                  active
+                    ? tab.id === 'up'
+                      ? 'bg-sky-600 text-white shadow-sm'
+                      : tab.id === 'down'
+                      ? 'bg-emerald-500 text-white shadow-sm'
+                      : 'bg-white dark:bg-[#0F3A52] text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Interactive Real Chart Canvas */}
-      <div className="relative rounded-2xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 p-2 sm:p-3">
+      {/* Interactive Live Values Legend */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums px-0.5">
+        <div className="flex flex-wrap items-center gap-4">
+          {showDown && (
+            <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold">
+              <span className="w-3.5 h-[2px] rounded-full bg-emerald-500" />
+              <span>Download ↓ {formatSpeed(downloadSpeed)}</span>
+            </span>
+          )}
+          {showUp && (
+            <span className="inline-flex items-center gap-1.5 text-sky-600 dark:text-sky-400 font-bold">
+              <span className="w-3.5 h-[2px] rounded-full bg-sky-500" />
+              <span>Upload ↑ {formatSpeed(uploadSpeed)}</span>
+            </span>
+          )}
+        </div>
+        <span className="text-[10px] text-slate-400 dark:text-slate-400">
+          Fenêtre {count}s · Éch. auto
+        </span>
+      </div>
+
+      {/* Precision Fine-Line Chart Canvas */}
+      <div
+        className={`relative rounded-2xl border p-2 sm:p-2.5 overflow-hidden ${
+          isBlue
+            ? 'bg-gradient-to-b from-[#061A29] to-[#082235] border-cyan-800/50'
+            : 'bg-gradient-to-b from-white via-[#F6FCFE] to-[#EFF9FB] border-sky-200/80'
+        }`}
+      >
         <svg
           viewBox={`0 0 ${width} ${height}`}
-          className="w-full h-44 sm:h-52 select-none"
+          className="w-full h-48 sm:h-56 select-none touch-none"
           role="img"
-          aria-label="Graphique temps réel des débits de téléchargement et d'envoi"
-          onMouseMove={handlePointer}
+          aria-label="Graphique fin en direct des débits de téléchargement et d'envoi"
+          onMouseMove={(e) => updatePointerIndex(e.clientX, e.currentTarget.getBoundingClientRect())}
           onMouseLeave={() => setHoverIdx(null)}
+          onTouchStart={(e) => {
+            if (e.touches[0]) {
+              updatePointerIndex(e.touches[0].clientX, e.currentTarget.getBoundingClientRect());
+            }
+          }}
+          onTouchMove={(e) => {
+            if (e.touches[0]) {
+              updatePointerIndex(e.touches[0].clientX, e.currentTarget.getBoundingClientRect());
+            }
+          }}
+          onTouchEnd={() => setHoverIdx(null)}
         >
           <defs>
-            <linearGradient id="realDownGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#10B981" stopOpacity={isBlue ? '0.35' : '0.28'} />
-              <stop offset="100%" stopColor="#10B981" stopOpacity="0.02" />
+            <linearGradient id="fineDownFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#10B981" stopOpacity={isBlue ? '0.26' : '0.20'} />
+              <stop offset="55%" stopColor="#10B981" stopOpacity={isBlue ? '0.08' : '0.06'} />
+              <stop offset="100%" stopColor="#10B981" stopOpacity="0.00" />
             </linearGradient>
-            <linearGradient id="realUpGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#FF7900" stopOpacity={isBlue ? '0.30' : '0.24'} />
-              <stop offset="100%" stopColor="#FF7900" stopOpacity="0.02" />
+            <linearGradient id="fineUpFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#0EA5E9" stopOpacity={isBlue ? '0.22' : '0.16'} />
+              <stop offset="60%" stopColor="#0EA5E9" stopOpacity={isBlue ? '0.06' : '0.04'} />
+              <stop offset="100%" stopColor="#0EA5E9" stopOpacity="0.00" />
+            </linearGradient>
+            <linearGradient id="fineDownStroke" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#10B981" stopOpacity="0.55" />
+              <stop offset="100%" stopColor="#34D399" stopOpacity="1" />
+            </linearGradient>
+            <linearGradient id="fineUpStroke" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#0284C7" stopOpacity="0.5" />
+              <stop offset="100%" stopColor="#38BDF8" stopOpacity="1" />
             </linearGradient>
           </defs>
 
-          {/* Horizontal Grid Lines + Y-Axis Scale Labels */}
+          {/* Horizontal Hairline Grid + Y-Axis Labels */}
           {yTicks.map((t) => {
             const val = maxVal * t;
             const y = yFor(val);
-            const txt = val >= 1024 ? `${(val / 1024).toFixed(1)}M` : `${Math.round(val)}K`;
             return (
               <g key={t}>
                 <line
@@ -396,25 +519,25 @@ const TrafficChart: React.FC<{
                   y1={y}
                   x2={width - padRight}
                   y2={y}
-                  stroke={gridStroke}
-                  strokeWidth={t === 0 ? '1.2' : '1'}
-                  strokeDasharray={t === 0 ? undefined : '4 4'}
+                  stroke={t === 0 ? axisStroke : gridStroke}
+                  strokeWidth={t === 0 ? '0.9' : '0.65'}
+                  strokeDasharray={t === 0 ? undefined : '2.5 4'}
                 />
                 <text
                   x={padLeft - 8}
-                  y={y + 4}
+                  y={y + 3.5}
                   textAnchor="end"
-                  fontSize="10.5"
+                  fontSize="9.5"
                   fontFamily="JetBrains Mono, monospace"
                   fill={labelFill}
                 >
-                  {t === 0 ? '0' : txt}
+                  {formatAxisVal(val)}
                 </text>
               </g>
             );
           })}
 
-          {/* Vertical faint grid lines */}
+          {/* Vertical Fine Sub-Grid Lines (every 15s) */}
           {[0, 0.25, 0.5, 0.75, 1].map((t) => {
             const x = padLeft + plotW * t;
             return (
@@ -425,51 +548,132 @@ const TrafficChart: React.FC<{
                 x2={x}
                 y2={padTop + plotH}
                 stroke={gridStroke}
-                strokeWidth="0.7"
-                strokeDasharray="2 5"
+                strokeWidth="0.6"
+                strokeDasharray="1.5 4.5"
               />
             );
           })}
 
-          {/* Download Filled Area & Line */}
-          {downCurve.line && (
-            <>
-              <path d={downCurve.area} fill="url(#realDownGrad)" />
-              <path
-                d={downCurve.line}
-                fill="none"
-                stroke="#10B981"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+          {/* Subtle Average Dashed Reference Line */}
+          {showAvgLine && (
+            <g>
+              <line
+                x1={padLeft}
+                y1={yFor(refAvg)}
+                x2={width - padRight}
+                y2={yFor(refAvg)}
+                stroke={refAvgColor}
+                strokeOpacity="0.42"
+                strokeWidth="0.8"
+                strokeDasharray="4 4"
               />
-            </>
+              <text
+                x={padLeft + 4}
+                y={Math.max(padTop + 9, yFor(refAvg) - 4)}
+                fontSize="8.5"
+                fontFamily="JetBrains Mono, monospace"
+                fill={refAvgColor}
+                fillOpacity="0.85"
+              >
+                moy {formatCompactBadge(refAvg)}
+              </text>
+            </g>
           )}
 
-          {/* Upload Filled Area & Line */}
-          {upCurve.line && (
-            <>
-              <path d={upCurve.area} fill="url(#realUpGrad)" />
+          {/* Upload Fine Area & Crisp Line (Ocean Blue) */}
+          {showUp && upCurve.line && (
+            <g>
+              <path d={upCurve.area} fill="url(#fineUpFill)" />
               <path
                 d={upCurve.line}
                 fill="none"
-                stroke="#FF7900"
-                strokeWidth="2.1"
+                stroke="url(#fineUpStroke)"
+                strokeWidth="1.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-            </>
+            </g>
           )}
 
-          {/* Live pulsing endpoints */}
+          {/* Download Fine Area & Crisp Line (Emerald Green) */}
+          {showDown && downCurve.line && (
+            <g>
+              <path d={downCurve.area} fill="url(#fineDownFill)" />
+              <path
+                d={downCurve.line}
+                fill="none"
+                stroke="url(#fineDownStroke)"
+                strokeWidth="1.45"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          )}
+
+          {/* Subtle Peak Download Dot */}
+          {showDown && peakDown > 5 && peakDownIdx >= 0 && downCurve.pts[peakDownIdx] && (
+            <g>
+              <circle
+                cx={downCurve.pts[peakDownIdx].x}
+                cy={downCurve.pts[peakDownIdx].y}
+                r="2.4"
+                fill="#10B981"
+                stroke={isBlue ? '#061A29' : '#ffffff'}
+                strokeWidth="1.1"
+              />
+            </g>
+          )}
+
+          {/* Right-edge Live Tracking Guide & Value Badge */}
           {isConnected && (
-            <>
-              <circle cx={downCurve.last.x} cy={downCurve.last.y} r="4.5" fill="#10B981" stroke="#ffffff" strokeWidth="1.8" />
-              <circle cx={upCurve.last.x} cy={upCurve.last.y} r="4" fill="#FF7900" stroke="#ffffff" strokeWidth="1.6" />
-            </>
+            <g>
+              <line
+                x1={padLeft}
+                y1={liveTrackY}
+                x2={width - padRight + 2}
+                y2={liveTrackY}
+                stroke={liveTrackColor}
+                strokeOpacity="0.32"
+                strokeWidth="0.7"
+                strokeDasharray="2 3"
+              />
+              <rect
+                x={width - padRight + 4}
+                y={Math.max(padTop - 7, Math.min(padTop + plotH - 9, liveTrackY - 8.5))}
+                width="48"
+                height="17"
+                rx="4.5"
+                fill={liveTrackColor}
+              />
+              <text
+                x={width - padRight + 28}
+                y={Math.max(padTop + 5, Math.min(padTop + plotH + 3, liveTrackY + 3.2))}
+                textAnchor="middle"
+                fontSize="9"
+                fontWeight="700"
+                fontFamily="JetBrains Mono, monospace"
+                fill="#FFFFFF"
+              >
+                {formatCompactBadge(liveTrackVal)}
+              </text>
+            </g>
           )}
 
-          {/* Hover Crosshair & Tooltip */}
+          {/* Live Pulsing Endpoint Dots */}
+          {isConnected && showUp && (
+            <g>
+              <circle cx={upCurve.last.x} cy={upCurve.last.y} r="6.5" fill="#0EA5E9" fillOpacity="0.20" />
+              <circle cx={upCurve.last.x} cy={upCurve.last.y} r="2.8" fill="#0EA5E9" stroke="#FFFFFF" strokeWidth="1.3" />
+            </g>
+          )}
+          {isConnected && showDown && (
+            <g>
+              <circle cx={downCurve.last.x} cy={downCurve.last.y} r="7.5" fill="#10B981" fillOpacity="0.24" />
+              <circle cx={downCurve.last.x} cy={downCurve.last.y} r="3.2" fill="#10B981" stroke="#FFFFFF" strokeWidth="1.4" />
+            </g>
+          )}
+
+          {/* Hover / Touch Crosshair */}
           {hoverIdx !== null && (
             <g>
               <line
@@ -477,83 +681,105 @@ const TrafficChart: React.FC<{
                 y1={padTop}
                 x2={xFor(hoverIdx)}
                 y2={padTop + plotH}
-                stroke={isBlue ? '#60A5FA' : '#94A3B8'}
-                strokeWidth="1.2"
-                strokeDasharray="3 3"
+                stroke={isBlue ? '#38BDF8' : '#0284C7'}
+                strokeOpacity="0.7"
+                strokeWidth="0.9"
+                strokeDasharray="2.5 2.5"
               />
-              <circle
-                cx={xFor(hoverIdx)}
-                cy={yFor(downloadSeries[hoverIdx] || 0)}
-                r="4.5"
-                fill="#10B981"
-                stroke="#fff"
-                strokeWidth="1.6"
-              />
-              <circle
-                cx={xFor(hoverIdx)}
-                cy={yFor(uploadSeries[hoverIdx] || 0)}
-                r="4.2"
-                fill="#FF7900"
-                stroke="#fff"
-                strokeWidth="1.6"
-              />
+              {showDown && (
+                <circle
+                  cx={xFor(hoverIdx)}
+                  cy={yFor(downloadSeries[hoverIdx] || 0)}
+                  r="3.4"
+                  fill="#10B981"
+                  stroke="#FFFFFF"
+                  strokeWidth="1.4"
+                />
+              )}
+              {showUp && (
+                <circle
+                  cx={xFor(hoverIdx)}
+                  cy={yFor(uploadSeries[hoverIdx] || 0)}
+                  r="3.0"
+                  fill="#0EA5E9"
+                  stroke="#FFFFFF"
+                  strokeWidth="1.3"
+                />
+              )}
             </g>
           )}
 
-          {/* X-Axis Time Labels */}
+          {/* X-Axis Timestamps */}
           {[
             { frac: 0, label: `-${count - 1}s` },
-            { frac: 0.5, label: `-${Math.round((count - 1) / 2)}s` },
-            { frac: 1, label: 'Maintenant' },
+            { frac: 0.25, label: `-${Math.round((count - 1) * 0.75)}s` },
+            { frac: 0.5, label: `-${Math.round((count - 1) * 0.5)}s` },
+            { frac: 0.75, label: `-${Math.round((count - 1) * 0.25)}s` },
+            { frac: 1, label: 'Live' },
           ].map((tick) => (
             <text
               key={tick.label}
               x={padLeft + plotW * tick.frac}
               y={height - 8}
               textAnchor={tick.frac === 0 ? 'start' : tick.frac === 1 ? 'end' : 'middle'}
-              fontSize="10.5"
+              fontSize="9.5"
               fontFamily="JetBrains Mono, monospace"
-              fill={labelFill}
+              fill={tick.frac === 1 && isConnected ? '#10B981' : labelFill}
+              fontWeight={tick.frac === 1 && isConnected ? '700' : '400'}
             >
               {tick.label}
             </text>
           ))}
         </svg>
 
-        {/* Floating Tooltip on Hover */}
+        {/* Smart Positioned Hover Tooltip */}
         {hoverIdx !== null && (
           <div
-            className="pointer-events-none absolute top-3 right-3 px-2.5 py-1.5 rounded-lg bg-white/95 dark:bg-[#13161F]/95 border border-slate-200 dark:border-slate-700 shadow-md text-[11px] font-mono tabular-nums space-y-0.5"
+            className={`pointer-events-none absolute top-3 px-2.5 py-1.5 rounded-xl bg-white/95 dark:bg-[#0A273D]/95 border border-sky-200 dark:border-cyan-700/60 shadow-lg text-[10.5px] font-mono tabular-nums space-y-0.5 backdrop-blur-sm ${
+              hoverIdx > count * 0.62 ? 'left-3' : 'right-14'
+            }`}
           >
-            <div className="text-[10px] text-slate-400">il y a {count - 1 - hoverIdx}s</div>
-            <div className="text-emerald-600 dark:text-emerald-400 font-bold">
-              ↓ {formatSpeed(downloadSeries[hoverIdx] || 0)}
+            <div className="text-[9.5px] text-slate-400 dark:text-cyan-200/70">
+              il y a {count - 1 - hoverIdx}s
             </div>
-            <div className="text-orange-600 dark:text-orange-400 font-bold">
-              ↑ {formatSpeed(uploadSeries[hoverIdx] || 0)}
-            </div>
+            {showDown && (
+              <div className="text-emerald-600 dark:text-emerald-400 font-bold">
+                ↓ {formatSpeed(downloadSeries[hoverIdx] || 0)}
+              </div>
+            )}
+            {showUp && (
+              <div className="text-sky-600 dark:text-sky-400 font-bold">
+                ↑ {formatSpeed(uploadSeries[hoverIdx] || 0)}
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      {/* Bottom Compact Summary Metrics */}
-      <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
-        <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/70 dark:border-slate-800 px-3 py-2">
+      {/* Bottom Compact Summary Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs tabular-nums">
+        <div className="rounded-xl bg-sky-50/60 dark:bg-[#061A29] border border-sky-200/60 dark:border-cyan-800/40 px-3 py-2">
+          <div className="text-[10px] text-slate-500 dark:text-slate-400">Download live</div>
+          <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+            {formatSpeed(downloadSpeed)}
+          </div>
+        </div>
+        <div className="rounded-xl bg-sky-50/60 dark:bg-[#061A29] border border-sky-200/60 dark:border-cyan-800/40 px-3 py-2">
           <div className="text-[10px] text-slate-500 dark:text-slate-400">Pic Download</div>
           <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
             {formatSpeed(peakDown)}
           </div>
         </div>
-        <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/70 dark:border-slate-800 px-3 py-2">
-          <div className="text-[10px] text-slate-500 dark:text-slate-400">Pic Upload</div>
-          <div className="font-mono font-bold text-orange-600 dark:text-orange-400">
-            {formatSpeed(peakUp)}
+        <div className="rounded-xl bg-sky-50/60 dark:bg-[#061A29] border border-sky-200/60 dark:border-cyan-800/40 px-3 py-2">
+          <div className="text-[10px] text-slate-500 dark:text-slate-400">Moyenne ↓</div>
+          <div className="font-mono font-bold text-slate-800 dark:text-white">
+            {formatSpeed(avgDown)}
           </div>
         </div>
-        <div className="rounded-xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/70 dark:border-slate-800 px-3 py-2">
-          <div className="text-[10px] text-slate-500 dark:text-slate-400">Moyenne ↓</div>
-          <div className="font-mono font-bold text-slate-800 dark:text-slate-200">
-            {formatSpeed(avgDown)}
+        <div className="rounded-xl bg-sky-50/60 dark:bg-[#061A29] border border-sky-200/60 dark:border-cyan-800/40 px-3 py-2">
+          <div className="text-[10px] text-slate-500 dark:text-slate-400">Pic Upload</div>
+          <div className="font-mono font-bold text-sky-600 dark:text-sky-400">
+            {formatSpeed(peakUp)}
           </div>
         </div>
       </div>
@@ -652,15 +878,51 @@ export default function App() {
   });
   const isBlue = themeMode === 'blue';
 
-  // Manga Character Sticker Selection (normal -> Ultra Instinct electric)
-  const [characterId, setCharacterId] = useState<MangaCharacterId>(() => {
-    const saved = safeStorageGet('orange_manga_char');
-    return saved === 'ronin' ? 'ronin' : 'shinobi';
+  // Vortex Advanced Settings & Split Tunneling (persisted locally)
+  const [advancedSettings, setAdvancedSettings] = useState<VpnAdvancedSettings>(() => {
+    const raw = safeStorageGet('orange_vpn_settings');
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            killSwitch: Boolean(parsed.killSwitch ?? true),
+            autoReconnect: Boolean(parsed.autoReconnect ?? true),
+            liveSpeedNotif: Boolean(parsed.liveSpeedNotif ?? true),
+            quotaAlerts200Mb: Boolean(parsed.quotaAlerts200Mb ?? true),
+            dnsServer: ['1.1.1.1', '8.8.8.8', '9.9.9.9'].includes(parsed.dnsServer)
+              ? parsed.dnsServer
+              : '1.1.1.1',
+            mtu: [1400, 1420, 1500].includes(parsed.mtu) ? parsed.mtu : 1420,
+            splitTunnelMode: parsed.splitTunnelMode === 'only' ? 'only' : 'bypass',
+            excludedApps: Array.isArray(parsed.excludedApps)
+              ? parsed.excludedApps.filter((x: unknown): x is string => typeof x === 'string')
+              : [],
+          };
+        }
+      } catch {
+        // Fallback defaults
+      }
+    }
+    return {
+      killSwitch: true,
+      autoReconnect: true,
+      liveSpeedNotif: true,
+      quotaAlerts200Mb: true,
+      dnsServer: '1.1.1.1',
+      mtu: 1420,
+      splitTunnelMode: 'bypass',
+      excludedApps: [],
+    };
   });
 
-  useEffect(() => {
-    safeStorageSet('orange_manga_char', characterId);
-  }, [characterId]);
+  const updateAdvancedSettings = (patch: Partial<VpnAdvancedSettings>) => {
+    setAdvancedSettings((prev) => {
+      const next = { ...prev, ...patch };
+      safeStorageSet('orange_vpn_settings', JSON.stringify(next));
+      return next;
+    });
+  };
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isBlue);
@@ -710,8 +972,10 @@ export default function App() {
   // Telemetry & Data Consumption Tracking
   const [uploadSpeed, setUploadSpeed] = useState<number>(0);
   const [downloadSpeed, setDownloadSpeed] = useState<number>(0);
-  const [uploadSeries, setUploadSeries] = useState<number[]>(Array(32).fill(0));
-  const [downloadSeries, setDownloadSeries] = useState<number[]>(Array(32).fill(0));
+  const [uploadSeries, setUploadSeries] = useState<number[]>(Array(60).fill(0));
+  const [downloadSeries, setDownloadSeries] = useState<number[]>(Array(60).fill(0));
+  const lastDownSpeedRef = useRef<number>(185);
+  const lastUpSpeedRef = useRef<number>(48);
   const [totalTrafficBytes, setTotalTrafficBytes] = useState<number>(() => {
     const saved = safeStorageGet('orange_traffic_bytes');
     const parsed = saved ? parseInt(saved, 10) : NaN;
@@ -1146,6 +1410,7 @@ export default function App() {
 
   // 4. VPN Connection, Session Timer & Consumption Engine
   const check200MoMilestone = (currentBytes: number) => {
+    if (!advancedSettings.quotaAlerts200Mb) return;
     const currentMb = currentBytes / (1024 * 1024);
     const milestoneCount = Math.floor(currentMb / 200);
 
@@ -1214,8 +1479,15 @@ export default function App() {
     let interval: ReturnType<typeof setInterval>;
     if (isConnected) {
       interval = setInterval(() => {
-        const up = Math.floor(Math.random() * 850 + 150) / 10;
-        const down = Math.floor(Math.random() * 3400 + 550) / 10;
+        // Organic smooth waveform with occasional real-world download bursts
+        const burst = Math.random() > 0.86 ? 90 + Math.random() * 140 : 0;
+        const downTarget = Math.min(480, Math.max(42, lastDownSpeedRef.current * 0.62 + (145 + Math.random() * 195 + burst) * 0.38 + (Math.random() - 0.5) * 44));
+        const upTarget = Math.min(130, Math.max(12, lastUpSpeedRef.current * 0.68 + (28 + Math.random() * 58) * 0.32 + (Math.random() - 0.5) * 14));
+        const down = Math.round(downTarget * 10) / 10;
+        const up = Math.round(upTarget * 10) / 10;
+        lastDownSpeedRef.current = down;
+        lastUpSpeedRef.current = up;
+
         setUploadSpeed(up);
         setDownloadSpeed(down);
         setUploadSeries((prev) => [...prev.slice(1), up]);
@@ -1712,13 +1984,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F4F6F9] dark:bg-[#0B0D12] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-200 selection:bg-orange-500 selection:text-white pb-20 lg:pb-8">
-      {/* Subtle Top Toast Banner */}
+      {/* Subtle Toast Banner with Shield Emblem */}
       {snackMessage && (
         <div
           role="status"
-          className="fixed bottom-36 lg:bottom-20 right-4 left-4 sm:left-auto sm:right-6 z-[90] flex items-center gap-3 px-4 py-3 rounded-xl bg-slate-900 dark:bg-[#191E29] text-white border border-slate-700/80 shadow-xl max-w-md ml-auto"
+          className="fixed bottom-36 lg:bottom-20 right-4 left-4 sm:left-auto sm:right-6 z-[90] flex items-center gap-3 px-4 py-3 rounded-xl bg-slate-900 dark:bg-[#0F254E] text-white border border-slate-700/80 dark:border-sky-500/30 shadow-xl max-w-md ml-auto"
         >
-          <RoundAppLogo size={22} isConnected={isConnected} />
+          <OrangeShield size={22} isConnected={isConnected} />
           <span className="text-xs font-medium leading-snug">{snackMessage}</span>
         </div>
       )}
@@ -1729,31 +2001,29 @@ export default function App() {
       <header className="sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-[#0B0D12]/90 backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Top-Left Shield Live Speed Notification + Brand Wordmark */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
               onClick={() => {
                 setShowNotificationDrawer(true);
                 setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
               }}
-              className={`relative min-h-[38px] px-2.5 flex items-center gap-1.5 rounded-full border transition-all whitespace-nowrap shrink-0 ${
-                isConnected
-                  ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-orange-500/10 border-orange-500/25 text-orange-600 dark:text-orange-400 hover:bg-orange-500/15'
-              }`}
-              title="Bouclier & débit en temps réel"
+              className={`relative min-h-[38px] flex items-center gap-2 rounded-lg transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 pr-1`}
+              title="Notification bouclier & débit en temps réel"
               aria-label="Notification bouclier et débit en temps réel"
             >
-              <ShieldCheck size={17} className={isConnected ? 'text-emerald-500' : 'text-orange-500'} />
-              <span className="font-mono text-[10.5px] font-bold tabular-nums leading-none">
-                {isConnected
-                  ? `↓${formatSpeed(downloadSpeed)} ↑${formatSpeed(uploadSpeed)}`
-                  : statusText}
+              <span className="relative flex items-center justify-center shrink-0">
+                <OrangeShield size={32} isConnected={isConnected} isGlowing={isConnected} />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-orange-500 ring-2 ring-white dark:ring-[#071329] text-white text-[9.5px] font-bold rounded-full flex items-center justify-center tabular-nums">
+                    {unreadCount}
+                  </span>
+                )}
               </span>
-              {unreadCount > 0 && (
-                <span className="w-4 h-4 bg-orange-500 text-white text-[9.5px] font-bold rounded-full flex items-center justify-center tabular-nums">
-                  {unreadCount}
+              {advancedSettings.liveSpeedNotif && isConnected ? (
+                <span className="font-mono text-[10.5px] font-bold tabular-nums leading-none text-emerald-600 dark:text-emerald-400">
+                  ↓{formatSpeed(downloadSpeed)} · ↑{formatSpeed(uploadSpeed)}
                 </span>
-              )}
+              ) : null}
             </button>
             <button
               onClick={() => setActiveTab('dashboard')}
@@ -1911,20 +2181,20 @@ export default function App() {
           <div className="flex items-center gap-2.5 self-start sm:self-center">
             <button
               onClick={() => setThemeMode((m) => (m === 'white' ? 'blue' : 'white'))}
-              className="min-h-[40px] px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161F] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1A1E29] text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
-              title={isBlue ? 'Passer au thème Blanc' : 'Passer au thème Bleu'}
+              className="min-h-[40px] px-3 rounded-lg border border-sky-200 dark:border-emerald-500/35 bg-white dark:bg-[#0A273D] text-slate-800 dark:text-slate-100 hover:bg-emerald-50/60 dark:hover:bg-[#0F3A52] text-xs font-semibold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+              title="Thème Vert · Bleu · Blanc (Clair / Nuit)"
             >
-              {isBlue ? (
-                <Sun size={15} className="text-sky-400" />
-              ) : (
-                <Droplet size={15} className="text-blue-600" />
-              )}
-              <span>{isBlue ? 'Thème Blanc' : 'Thème Bleu'}</span>
+              <span className="flex items-center gap-0.5" aria-hidden="true">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                <span className="w-2.5 h-2.5 rounded-full bg-sky-600" />
+                <span className="w-2.5 h-2.5 rounded-full bg-white ring-1 ring-slate-300" />
+              </span>
+              <span>{isBlue ? 'Clair' : 'Nuit'}</span>
             </button>
             {activeTab === 'panel' ? (
               <button
                 onClick={() => setActiveTab('dashboard')}
-                className="min-h-[40px] px-3.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                className="min-h-[40px] px-3.5 rounded-lg bg-gradient-to-r from-emerald-500 to-sky-600 hover:brightness-105 text-white text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0"
               >
                 <Smartphone size={14} />
                 <span>Simulateur Client</span>
@@ -1932,7 +2202,7 @@ export default function App() {
             ) : (
               <button
                 onClick={copyAppId}
-                className="min-h-[40px] px-3.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                className="min-h-[40px] px-3.5 rounded-lg bg-gradient-to-r from-emerald-500 to-sky-600 hover:brightness-105 text-white text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0"
               >
                 {copiedId ? <Check size={14} /> : <Copy size={14} />}
                 <span>Copier mon ID</span>
@@ -1959,14 +2229,14 @@ export default function App() {
         {/* ============================================================ */}
         {activeTab === 'dashboard' && (
           <div className="space-y-5">
-            {/* HERO ELECTRIC CONNECTION STAGE (Play Store Pro Edition) */}
+            {/* HERO VORTEX CONNECTION STAGE (Vert + Bleu + Blanc) */}
             <section
               className={`relative rounded-[28px] border overflow-hidden transition-all duration-500 shadow-sm ${
                 isConnected
-                  ? 'bg-gradient-to-b from-emerald-50/70 via-white to-white dark:from-[#0A2B3D] dark:via-[#0C1F42] dark:to-[#091833] border-emerald-400/50 dark:border-emerald-400/35 shadow-[0_18px_50px_rgba(16,185,129,0.14)]'
+                  ? 'bg-gradient-to-b from-emerald-50 via-white to-sky-50/70 dark:from-[#08303E] dark:via-[#0A273D] dark:to-[#071D2E] border-emerald-400/60 dark:border-emerald-400/40 shadow-[0_18px_46px_rgba(16,185,129,0.16)]'
                   : isConnecting
-                  ? 'bg-gradient-to-b from-orange-50/60 via-white to-white dark:from-[#1B2542] dark:via-[#0C1F42] dark:to-[#091833] border-orange-400/45 shadow-[0_18px_46px_rgba(255,121,0,0.12)]'
-                  : 'bg-white dark:bg-[#0C1F42] border-slate-200 dark:border-slate-800/90'
+                  ? 'bg-gradient-to-b from-sky-50 via-white to-emerald-50/50 dark:from-[#0B334E] dark:via-[#0A273D] dark:to-[#071D2E] border-sky-400/50 shadow-[0_18px_42px_rgba(2,132,199,0.14)]'
+                  : 'bg-gradient-to-b from-white via-white to-sky-50/40 dark:from-[#0A273D] dark:to-[#071D2E] border-sky-200/70 dark:border-emerald-500/20'
               }`}
             >
               {/* Subtle Electric Dot Matrix Backdrop */}
@@ -2048,7 +2318,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Centerpiece ELECTRIC CONNECT BUTTON */}
+              {/* Centerpiece VORTEX VPN CONNECT BUTTON */}
               <div className="relative z-10 mt-3 mb-2 flex flex-col items-center justify-center">
                 <ElectricConnectButton
                   isConnected={isConnected}
@@ -2056,41 +2326,48 @@ export default function App() {
                   isSuspended={panelSyncStatus === 'suspended'}
                   onClick={toggleConnection}
                   isBlue={isBlue}
-                  characterId={characterId}
-                  onCharacterChange={setCharacterId}
+                  modeLabel="VLESS / VMess"
                 />
 
                 {/* Headline & Status Prompt */}
-                <div className="px-6 mt-3 text-center space-y-1">
+                <div className="px-6 mt-2 text-center space-y-1">
                   <p
                     className={`text-base sm:text-lg font-extrabold tracking-tight flex items-center justify-center gap-1.5 ${
                       panelSyncStatus === 'suspended'
                         ? 'text-red-500'
                         : isConnected
-                        ? 'text-sky-600 dark:text-sky-400'
+                        ? 'text-emerald-600 dark:text-emerald-400'
                         : isConnecting
                         ? 'text-orange-500'
                         : 'text-slate-900 dark:text-white'
                     }`}
                   >
-                    {isConnected && <Zap size={16} className="fill-sky-500 text-sky-500" />}
+                    {isConnected && <ShieldCheck size={17} className="text-emerald-500" />}
                     <span>
                       {panelSyncStatus === 'suspended'
                         ? 'Accès suspendu'
                         : isConnected
-                        ? 'Tunnel électrique protégé'
+                        ? 'Connexion chiffrée active'
                         : isConnecting
-                        ? 'Activation du tunnel...'
-                        : 'Appuyez sur le personnage'}
+                        ? 'Connexion au tunnel...'
+                        : 'Prêt à protéger votre connexion'}
                     </span>
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                     {isConnected
-                      ? `Session chiffrée active depuis ${formatDuration(sessionSeconds)} · Trafic sécurisé`
+                      ? `Protégé depuis ${formatDuration(sessionSeconds)} · DNS ${advancedSettings.dnsServer} · ${
+                          advancedSettings.splitTunnelMode === 'bypass'
+                            ? SPLIT_TUNNEL_APPS.length - advancedSettings.excludedApps.length
+                            : advancedSettings.excludedApps.length
+                        }/${SPLIT_TUNNEL_APPS.length} apps protégées`
                       : isConnecting
-                      ? 'Négociation sécurisée VLESS / Xray Core'
+                      ? 'Négociation sécurisée VLESS / VMess (Xray Core)'
                       : config
-                      ? 'Profil synchronisé · Prêt pour une connexion instantanée'
+                      ? `Profil synchronisé · ${
+                          advancedSettings.splitTunnelMode === 'bypass'
+                            ? SPLIT_TUNNEL_APPS.length - advancedSettings.excludedApps.length
+                            : advancedSettings.excludedApps.length
+                        } applications acheminées via Orange VPN`
                       : 'Envoyez votre ID appareil à l’administrateur pour activer votre accès'}
                   </p>
                 </div>
@@ -2126,7 +2403,7 @@ export default function App() {
                   </div>
                   <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                     isConnected
-                      ? 'bg-orange-500/15 text-orange-600 dark:text-orange-400'
+                      ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
                       : 'bg-slate-200/70 dark:bg-slate-800/80 text-slate-400'
                   }`}>
                     <ArrowUp size={18} strokeWidth={2.4} />
@@ -2147,10 +2424,10 @@ export default function App() {
               />
             </section>
 
-            {/* COMPACT LOWER GRID: Circular Quota Ring + Protocol Selector (Profile/Host/SNI removed after activation) */}
+            {/* LOWER GRID: Circular Quota Ring + Split Tunneling Apps Quick Access (+ Activation ID before activation) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
               {/* LEFT: PURE CIRCULAR CONSUMPTION GAUGE */}
-              <div className={`${config ? 'lg:col-span-7' : 'lg:col-span-5'} rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4`}>
+              <div className={`${config ? 'lg:col-span-7' : 'lg:col-span-6'} rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4`}>
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                     Consommation du forfait
@@ -2199,48 +2476,10 @@ export default function App() {
                 </div>
               </div>
 
-              {/* RIGHT: PROTOCOL SELECTOR (+ Activation ID ONLY when NOT yet activated) */}
-              <div className={`${config ? 'lg:col-span-5' : 'lg:col-span-7'} rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-5 sm:p-6 shadow-sm flex flex-col justify-center gap-4`}>
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                      <Globe size={14} className="text-orange-500" />
-                      Protocole de transport
-                    </span>
-                    {config?.isLocked && (
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                        <Lock size={12} /> Verrouillé AES
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#0E1118] border border-slate-200/70 dark:border-slate-800">
-                    {['VLESS / VMess', 'Trojan', 'UDP', 'SlowDNS'].map((item) => {
-                      const selected = mode === item;
-                      return (
-                        <button
-                          key={item}
-                          disabled={config?.isLocked}
-                          onClick={() => {
-                            setMode(item);
-                            addLog(`Protocole sélectionné : ${item}`);
-                          }}
-                          className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap truncate ${
-                            selected
-                              ? 'bg-white dark:bg-[#1E2432] text-orange-600 dark:text-orange-400 shadow-sm'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                          } ${config?.isLocked ? 'opacity-60 cursor-not-allowed' : ''}`}
-                        >
-                          {item === 'VLESS / VMess' ? 'VLESS/VMess' : item}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Only show ID Activation block BEFORE activation */}
-                {!config && (
-                  <div className="pt-4 border-t border-slate-100 dark:border-slate-800/80 space-y-3">
+              {/* RIGHT: SPLIT TUNNELING APPS OVERVIEW (+ Activation ID ONLY when NOT yet activated) */}
+              <div className={`${config ? 'lg:col-span-5' : 'lg:col-span-6'} rounded-3xl bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800/90 p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-4`}>
+                {!config ? (
+                  <div className="space-y-3 my-auto">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <ShieldCheck size={15} className="text-orange-500" />
@@ -2265,7 +2504,7 @@ export default function App() {
                         {installationId}
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                        Veuillez envoyer votre ID à l'administrateur pour l'activation.
+                        Envoyez votre ID à l'administrateur pour activer votre accès VLESS / VMess.
                       </p>
                     </div>
 
@@ -2275,6 +2514,58 @@ export default function App() {
                     >
                       {copiedId ? <Check size={15} /> : <Copy size={15} />}
                       <span>{copiedId ? 'ID copié !' : 'Copier mon ID pour l’administrateur'}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-col justify-between h-full gap-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                          <ShieldCheck size={16} className="text-emerald-500" />
+                          <span>Applications protégées</span>
+                        </h2>
+                        <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          {advancedSettings.splitTunnelMode === 'bypass'
+                            ? SPLIT_TUNNEL_APPS.length - advancedSettings.excludedApps.length
+                            : advancedSettings.excludedApps.length}
+                          /{SPLIT_TUNNEL_APPS.length}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Mode unique VLESS / VMess · DNS {advancedSettings.dnsServer} · MTU {advancedSettings.mtu}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {SPLIT_TUNNEL_APPS.slice(0, 8).map((app) => {
+                        const isProtected =
+                          advancedSettings.splitTunnelMode === 'bypass'
+                            ? !advancedSettings.excludedApps.includes(app.packageName)
+                            : advancedSettings.excludedApps.includes(app.packageName);
+                        return (
+                          <span
+                            key={app.packageName}
+                            className={`text-[11px] font-medium ${
+                              isProtected
+                                ? 'text-slate-800 dark:text-slate-200'
+                                : 'text-slate-400 line-through'
+                            }`}
+                          >
+                            {app.name}
+                            <span className="text-slate-300 dark:text-slate-700 ml-1.5">·</span>
+                          </span>
+                        );
+                      })}
+                      <span className="text-[11px] text-slate-400">+{SPLIT_TUNNEL_APPS.length - 8} autres</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowSettings(true)}
+                      className="w-full min-h-[40px] px-4 rounded-xl bg-slate-100 dark:bg-[#0E1118] hover:bg-slate-200 dark:hover:bg-[#132C5B] border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+                    >
+                      <Settings size={14} />
+                      <span>Gérer les applications & paramètres</span>
                     </button>
                   </div>
                 )}
@@ -3441,136 +3732,61 @@ export default function App() {
       )}
 
       {/* ================================================================ */}
-      {/* MODAL 7: Settings & User Profile                                 */}
+      {/* MODAL 7: Vortex Pro Settings & Split Tunneling Apps              */}
       {/* ================================================================ */}
       {showSettings && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-          <div className="bg-white dark:bg-[#13161F] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <h4 className="font-bold text-slate-900 dark:text-white text-base">Paramètres du client</h4>
-              <button
-                onClick={() => setShowSettings(false)}
-                className="text-slate-400 hover:text-slate-700 dark:hover:text-white"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* User Profile Name */}
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 space-y-2">
-              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Nom de l’utilisateur
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={userName}
-                  onChange={(e) => setUserName(e.target.value)}
-                  className="flex-1 min-h-[40px] bg-white dark:bg-[#13161F] text-xs text-slate-900 dark:text-white px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:border-orange-500 focus:outline-none"
-                />
-                <button
-                  onClick={() => {
-                    localStorage.setItem('orange_user_name', userName.trim());
-                    showToast('Profil mis à jour.');
-                  }}
-                  className="px-4 min-h-[40px] bg-orange-500 hover:bg-orange-600 text-white font-semibold text-xs rounded-xl"
-                >
-                  Sauver
-                </button>
-              </div>
-            </div>
-
-            {/* Expiration Date */}
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 space-y-2">
-              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Date d’expiration du forfait
-              </div>
-              <input
-                type="date"
-                value={expiryDate}
-                onChange={(e) => {
-                  setExpiryDate(e.target.value);
-                  localStorage.setItem('orange_expiry_date', e.target.value);
-                  showToast('Date d’expiration mise à jour.');
-                }}
-                className="w-full min-h-[40px] bg-white dark:bg-[#13161F] text-xs text-slate-900 dark:text-white px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:border-orange-500 focus:outline-none"
-              />
-            </div>
-
-            {/* Quota Slider */}
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 space-y-2">
-              <div className="flex justify-between items-center text-xs font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
-                <span>Quota total du forfait</span>
-                <span className="text-orange-500 font-mono">{formatQuotaLabel(totalQuotaGb)}</span>
-              </div>
-              <input
-                type="range"
-                min="1"
-                max="50"
-                step="1"
-                value={totalQuotaGb}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  setTotalQuotaGb(val);
-                  localStorage.setItem('orange_total_quota_gb', val.toString());
-                }}
-                className="w-full accent-orange-500"
-              />
-            </div>
-
-            {/* Theme Picker: ONLY Blanc & Bleu */}
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 space-y-2.5">
-              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Apparence (Thème)
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setThemeMode('white')}
-                  className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all ${
-                    themeMode === 'white'
-                      ? 'bg-white border-orange-500 text-orange-600 shadow-sm ring-2 ring-orange-500/20'
-                      : 'bg-white/70 dark:bg-[#13161F] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  <Sun size={15} />
-                  <span>Thème Blanc</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setThemeMode('blue')}
-                  className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all ${
-                    themeMode === 'blue'
-                      ? 'bg-[#12336B] border-sky-400 text-white shadow-sm ring-2 ring-sky-400/25'
-                      : 'bg-blue-50 dark:bg-[#13161F] border-blue-200 dark:border-slate-700 text-blue-700 dark:text-slate-300'
-                  }`}
-                >
-                  <Droplet size={15} />
-                  <span>Thème Bleu</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Device ID */}
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0E1118] border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Identifiant unique de cet appareil
-                </div>
-                <div className="font-mono text-sm font-bold text-orange-600 dark:text-orange-400 mt-0.5">
-                  {installationId}
-                </div>
-              </div>
-              <button
-                onClick={copyAppId}
-                className="min-h-[38px] px-3 bg-orange-500/10 hover:bg-orange-500/20 text-orange-600 dark:text-orange-400 rounded-xl text-xs font-semibold flex items-center gap-1.5"
-              >
-                {copiedId ? <Check size={15} /> : <Copy size={15} />}
-                <span>{copiedId ? 'Copié' : 'Copier'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <SettingsModal
+          onClose={() => setShowSettings(false)}
+          userName={userName}
+          onUserNameChange={setUserName}
+          onSaveUserName={() => {
+            safeStorageSet('orange_user_name', userName.trim());
+            showToast('Profil mis à jour.');
+          }}
+          installationId={installationId}
+          copiedId={copiedId}
+          onCopyId={copyAppId}
+          expiryDate={expiryDate}
+          onExpiryDateChange={(val) => {
+            setExpiryDate(val);
+            safeStorageSet('orange_expiry_date', val);
+            showToast('Date d’expiration mise à jour.');
+          }}
+          totalQuotaGb={totalQuotaGb}
+          onTotalQuotaGbChange={(val) => {
+            setTotalQuotaGb(val);
+            safeStorageSet('orange_total_quota_gb', val.toString());
+          }}
+          formatQuotaLabel={formatQuotaLabel}
+          themeMode={themeMode}
+          onThemeModeChange={setThemeMode}
+          settings={advancedSettings}
+          onUpdateSettings={(patch) => {
+            updateAdvancedSettings(patch);
+            if (patch.dnsServer) showToast(`DNS chiffré défini sur ${patch.dnsServer}.`);
+            if (patch.mtu) showToast(`Taille MTU définie sur ${patch.mtu}.`);
+          }}
+          onTestNotification={() => {
+            sendSystemNotification(
+              'Orange VPN • Notification Bouclier',
+              `Protégé (${isConnected ? `↓${formatSpeed(downloadSpeed)} ↑${formatSpeed(uploadSpeed)}` : 'En veille'}) — VLESS / VMess actif.`
+            );
+            playChime('success');
+            showToast('Notification bouclier envoyée.');
+          }}
+          onResetStats={() => {
+            totalTrafficBytesRef.current = 0;
+            setTotalTrafficBytes(0);
+            setLastMilestone200Mb(0);
+            safeStorageSet('orange_traffic_bytes', '0');
+            safeStorageSet('orange_last_milestone_200mb', '0');
+            setUploadSeries(Array(60).fill(0));
+            setDownloadSeries(Array(60).fill(0));
+            addLog('Statistiques locales réinitialisées');
+            showToast('Compteur de trafic local réinitialisé.');
+          }}
+          appVersion={APP_VERSION}
+        />
       )}
 
       {/* ================================================================ */}
